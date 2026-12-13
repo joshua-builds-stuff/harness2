@@ -38,7 +38,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import config
+from .. import config, routes
 from ..core import schedule
 from ..core.proposer import Proposer
 from . import _common as C
@@ -139,10 +139,10 @@ def _main(args: argparse.Namespace) -> int:
         )
 
     adapter = C.make_adapter(args.bench, args.subset, args.substrate, args.split_file)
-    _stream_for(adapter, args)
     from ..preflight import require_ready
 
     require_ready(adapter, judge=True)
+    _stream_for(adapter, args)
 
     runs_root = C.runs_root_for(adapter)
     library_root = C.library_root_for(adapter, args.k, seed=args.seed)
@@ -223,6 +223,14 @@ def _check_identity(adapter, args, namespace_dir: Path) -> None:
         "domains": sorted(_csv(args.only_domains)),
         "seed": args.seed,
     }
+    if args.bench != "jb" and config.JB_JUDGE_API_BASE:
+        config.validate_url(config.JB_JUDGE_API_BASE, "HARNESS2_JUDGE_BASE_URL")
+    if args.bench == "jb":
+        identity["judge_endpoint"] = routes.jobbench_judge().base_url
+    if args.substrate == "oc" and (solver := config.chat_provider(config.SOLVER_MODEL_OC)):
+        identity["endpoint"] = solver.base_url
+    if improver := config.chat_provider(config.IMPROVER_MODEL):
+        identity["improver_endpoint"] = improver.base_url
     namespace_dir.mkdir(parents=True, exist_ok=True)
     path = namespace_dir / "config.json"
     if path.is_file():

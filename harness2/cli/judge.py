@@ -37,7 +37,7 @@ import json
 import sys
 from pathlib import Path
 
-from .. import config
+from .. import config, routes
 from ..core import judge as J
 from . import _common as C
 
@@ -170,13 +170,20 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     modes = C.parse_modes(args.modes)
 
-    config.validate_models(judge=True)
+    try:
+        routes.validate_models(args.bench, args.substrate, judge=True, judging_only=True)
+    except config.ConfigError as exc:
+        p.exit(1, f"Judge configuration: {exc}\n")
     adapter = C.make_adapter(args.bench, args.subset, args.substrate)
     ns = C.summary_namespace(adapter, args.k, seed=args.seed)
     ns_dir = C.runs_root_for(adapter) / ns
     identity = ns_dir / "config.json"
-    if identity.is_file() and json.loads(identity.read_text()).get("judge") != config.JUDGE_MODEL:
-        raise SystemExit("Judge model changed for this experiment; choose a new HARNESS2_RUNS_DIR")
+    if identity.is_file():
+        saved = json.loads(identity.read_text())
+        if saved.get("judge") != config.JUDGE_MODEL or (
+            args.bench == "jb" and saved.get("judge_endpoint") != routes.jobbench_judge().base_url
+        ):
+            raise SystemExit("Judge changed for this experiment; choose a new HARNESS2_RUNS_DIR")
     if not ns_dir.is_dir():
         raise SystemExit(
             f"nothing to judge: {ns_dir} does not exist — has the sweep `{ns}` run on this machine?"

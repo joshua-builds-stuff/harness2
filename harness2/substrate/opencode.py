@@ -251,7 +251,7 @@ class OpencodeSubstrate:
             "--dir",
             str(workspace),
             "--model",
-            model,
+            config.opencode_model(model),
             "--title",
             title,
             "--format",
@@ -281,7 +281,7 @@ class OpencodeSubstrate:
         for root in extra_allowed:
             allow[str(root)] = "allow"
             allow[f"{root}/**"] = "allow"
-        env = config.scrub_env(base_env, keep=config.provider_keys(model or config.SOLVER_MODEL_OC))
+        env = config.opencode_env(model or config.SOLVER_MODEL_OC, base_env)
         env["OPENCODE_PERMISSION"] = json.dumps({"external_directory": allow})
         env["OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"] = str(int(output_token_max))
         return env

@@ -18,7 +18,8 @@ Pandoc and Poppler are needed by LAB. Also install:
 
 - [Node.js](https://nodejs.org/en/download) 20 or newer.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/).
-- [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
+- [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), for Vertex AI
+  models.
 - [Docker Engine](https://docs.docker.com/engine/install/) for WorkBuddy-Bench,
   with permission to run `docker info`.
 
@@ -27,8 +28,8 @@ Keep the main Harness² environment active when running the commands below.
 
 ## Models and credentials
 
-Copy `.env.example` to `.env` if you have not already done so. Set your Vertex AI
-project and model IDs, then authenticate:
+Copy `.env.example` to `.env` if you have not already done so. For Vertex AI
+models, set your project and model IDs, then authenticate:
 
 ```bash
 gcloud auth application-default login
@@ -41,15 +42,18 @@ to `global`. Your account must have access to each configured model.
 The agents and judges Harness² starts do not inherit the judge, bridge,
 provider, cloud and host tokens listed in `SCRUB_ENV` (`harness2/config.py`).
 Each keeps only the key its own model call needs, so a harness tool that needs
-another listed token, such as `GITHUB_TOKEN`, does not receive it. Variables not
-on that list are passed through unchanged. Local helpers, such as the render
-bridge, still receive the full environment.
+another listed token, such as `GITHUB_TOKEN`, does not receive it. The same
+applies to every key variable named in
+[`HARNESS2_PROVIDERS`](#third-party-models) and to any variable ending in
+`_API_KEY`, `_AUTH_TOKEN`, or `_ACCESS_TOKEN`. Setup and local helpers such as the render bridge also
+scrub these variables.
 
 | Setting | Meaning |
 |---|---|
-| `HARNESS2_SOLVER_MODEL` | Executor model in OpenCode's `provider/model` format |
+| `HARNESS2_SOLVER_MODEL` | Executor model in OpenCode's `provider/model` format, or `<alias>/<model>` |
 | `HARNESS2_IMPROVER_MODEL` | Improver model in the same format; defaults to the executor |
-| `HARNESS2_JUDGE_MODEL` | Bare judge model ID; the adapter supplies the Vertex prefix |
+| `HARNESS2_JUDGE_MODEL` | Bare judge model ID; the adapter supplies the Vertex prefix. JobBench also accepts `<alias>/<model>` |
+| `HARNESS2_PROVIDERS` | Optional [third-party providers](#third-party-models) |
 | `HARNESS2_RUNS_DIR` | Output root; defaults to `runs/` |
 
 The provided configuration uses Vertex Gemini executors and judges, and supports
@@ -57,6 +61,62 @@ either Vertex Claude or Gemini as the improver. LAB also supports the upstream
 judge's direct providers when their credentials are configured. For WorkBuddy,
 setup generates the Gemini solver and judge routes from these settings; rerun
 setup after changing either model.
+
+### Third-party models
+
+`HARNESS2_PROVIDERS` adds OpenAI-compatible endpoints, such as OpenRouter or a
+local server, that implement the Chat Completions API. Other APIs, including
+Responses, are not supported here. Set it to one-line JSON that maps each alias
+to an endpoint, then reference models as `<alias>/<model>`:
+
+```bash
+HARNESS2_PROVIDERS='{"router":{"base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY"},"local":{"base_url":"http://127.0.0.1:11434/v1","api_key_env":null}}'
+# Set OPENROUTER_API_KEY separately in the shell.
+HARNESS2_SOLVER_MODEL=router/anthropic/claude-sonnet-4
+HARNESS2_IMPROVER_MODEL=local/qwen3:8b       # optional; defaults to the executor
+HARNESS2_JUDGE_MODEL=router/anthropic/claude-sonnet-4 # JobBench only
+```
+
+- Each entry takes exactly `base_url` and `api_key_env`, both required.
+  `base_url` is the HTTP(S) API root, without `/chat/completions`, credentials,
+  a query, or a fragment. `api_key_env` names the variable, in the shell or
+  `.env`, that holds the key; never put the key itself in the JSON. `null`
+  means the endpoint takes no secret; the client SDK may still send a
+  non-secret placeholder.
+- An alias starts with a lowercase letter, followed by lowercase letters,
+  digits, or hyphens. Native provider names (`openai`, `anthropic`, `google`,
+  `amazon-bedrock`, `mistral`, `vertex`) and names starting with `google-vertex`,
+  `gemini` or `claude` are reserved.
+- Only the first slash is parsed: `router/anthropic/claude-sonnet-4` sends
+  `anthropic/claude-sonnet-4` to the `router` endpoint.
+- OpenCode executor and improver endpoints must support streaming and tool
+  calls.
+
+| Role | JobBench | LAB | WorkBuddy-Bench |
+|---|---|---|---|
+| OpenCode executor | Yes | Yes | No: Vertex Gemini only |
+| Improver | Yes | Yes | Yes |
+| Judge | Yes | No: native judge providers | No: Vertex Gemini only |
+
+The [Codex executor](#codex-executor) uses its own `HARNESS2_CODEX_*` Responses
+API settings, not `HARNESS2_PROVIDERS`. With a custom executor model, set
+`HARNESS2_CODEX_MODEL` explicitly for `--substrate cx`. On JobBench,
+`HARNESS2_JUDGE_BASE_URL` and `HARNESS2_JUDGE_API_KEY` take precedence when set,
+and `HARNESS2_JUDGE_MODEL` is then sent unchanged. A JobBench configuration that
+uses only custom providers needs no `GOOGLE_CLOUD_PROJECT` or Google
+credentials.
+
+Run `harness2-setup` and `harness2-check` as for any other model; the check
+checks the selected key variables without calling a model. A custom JobBench
+judge must accept the benchmark’s chat requests, including `max_completion_tokens`.
+Set `JUDGE_MAX_COMPLETION_TOKENS` to reduce its default 65536 token budget.
+
+Harness² sends prompts, task files, and tool output to these endpoints; use
+only endpoints you trust with benchmark data. Environment isolation does not
+restrict the filesystem: the executor and improver can run shell commands, so
+they can read their own key and any readable file, including `.env`. Use
+scoped, revocable keys, and keep `.env` out of the agents' reach where that
+matters.
 
 ### Authentication alternatives
 
@@ -140,7 +200,8 @@ WorkBuddy executes Codex inside Docker containers, so the bridge must listen on
 bridge to all network interfaces; restrict access to the intended clients.
 
 To use another Responses API endpoint, set `HARNESS2_CODEX_BASE_URL`,
-`HARNESS2_CODEX_API_KEY`, and `HARNESS2_CODEX_MODEL` directly. Setup records the
+`HARNESS2_CODEX_API_KEY`, and `HARNESS2_CODEX_MODEL` directly; this endpoint is
+separate from [`HARNESS2_PROVIDERS`](#third-party-models). Setup records the
 endpoint and model in `dependencies/codex/home/config.toml`; rerun setup after
 changing either. `harness2-check` reports stale configuration until then.
 
@@ -161,7 +222,7 @@ Setup downloads dependencies from the following hosts:
 
 Use `harness2-setup <bench> --dry-run` to review setup commands when configuring
 network access. Experiments also access the model endpoints configured in
-`.env`. Setup downloads and executor web access have different requirements;
+`.env`, including any `HARNESS2_PROVIDERS` base URLs. Setup downloads and executor web access have different requirements;
 see [web access during evaluation](EXPERIMENTS.md#web-access).
 
 ## Wheel installations

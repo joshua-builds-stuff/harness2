@@ -63,7 +63,7 @@ def run(cmd, *, cwd=None, dry_run=False):
     cmd = [str(c) for c in cmd]
     print((f"[{cwd}] " if cwd else "") + shlex.join(cmd), flush=True)
     if not dry_run:
-        subprocess.run(cmd, cwd=cwd, check=True)
+        subprocess.run(cmd, cwd=cwd, check=True, env=config.scrub_env())
 
 
 def clone(name: str, *, dry_run=False):
@@ -72,6 +72,7 @@ def clone(name: str, *, dry_run=False):
     if (repo / ".git").exists():
         revision = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
+            env=config.scrub_env(),
             capture_output=True,
             text=True,
         )
@@ -84,6 +85,7 @@ def clone(name: str, *, dry_run=False):
             )
         origin = subprocess.run(
             ["git", "-C", str(repo), "remote", "get-url", "origin"],
+            env=config.scrub_env(),
             capture_output=True,
             text=True,
         )
@@ -113,6 +115,7 @@ def patch(name: str, *, dry_run=False):
     if (
         subprocess.run(
             ["git", "-C", str(repo), "apply", "--reverse", "--check", str(source)],
+            env=config.scrub_env(),
             capture_output=True,
         ).returncode
         == 0

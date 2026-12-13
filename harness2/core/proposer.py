@@ -93,9 +93,8 @@ class Proposer:
             raise ValueError("Set HARNESS2_IMPROVER_MODEL before starting model sessions")
 
     def env(self) -> dict[str, str]:
-        keep = () if self.spec.kind == "claude_cli" else config.provider_keys(self.spec.model)
-        e = config.scrub_env(keep=keep)
         if self.spec.kind == "claude_cli":
+            e = config.scrub_env()
             e.update(
                 {
                     "CLAUDE_CODE_USE_VERTEX": "1",
@@ -105,6 +104,9 @@ class Proposer:
                 }
             )
         else:
+            e = config.opencode_env(self.spec.model)
+            if config.chat_provider(self.spec.model):
+                return e
             e.update(
                 {
                     "GOOGLE_VERTEX_PROJECT": self.project,
@@ -276,11 +278,11 @@ class Proposer:
             "--dir",
             str(cwd),
             "--model",
-            self.spec.model,
+            config.opencode_model(self.spec.model),
             "--format",
             "json",
         ]
-        if self.spec.effort:
+        if self.spec.effort and not config.chat_provider(self.spec.model):
             cmd += ["--variant", self.spec.effort]
         p = subprocess.run(
             cmd,

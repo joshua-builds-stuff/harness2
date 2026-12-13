@@ -20,7 +20,7 @@ import argparse
 import shutil
 import subprocess
 
-from harness2 import config, install
+from harness2 import config, install, routes
 
 
 def main(argv=None):
@@ -46,6 +46,7 @@ def main(argv=None):
     name = {"jb": "job-bench-eval", "lab": "harvey-labs", "wb": "workbuddy-bench"}[args.benchmark]
     try:
         if not dry:
+            routes.check_compatibility(args.benchmark, args.substrate)
             for binary in ("git", "uv", "npm") + (
                 ("docker", "curl") if args.benchmark == "wb" else ()
             ):
