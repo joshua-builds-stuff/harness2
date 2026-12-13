@@ -81,6 +81,14 @@ DECOYS = {
 TEXT_EVENT = json.dumps({"type": "text", "part": {"type": "text", "text": "done"}})
 
 
+def _emit_events(env, stdout, stderr):
+    stdout.write(TEXT_EVENT + "\n")
+    if key := env.get("UNUSUAL_CREDENTIAL"):
+        # Simulate a provider error echoing an authorization header in both streams.
+        stdout.write(json.dumps({"type": "error", "message": key}) + "\n")
+        stderr.write("rejected " + key + "\n")
+
+
 def _flag(argv: list[str], name: str) -> str | None:
     """The value after `name` in argv, or None when the flag is absent."""
     return argv[argv.index(name) + 1] if name in argv else None
@@ -201,7 +209,7 @@ class JobBenchProviderTests(ProviderLauncherBase):
                 }
             )
             (workspace / "output" / "memo.md").write_text("memo\n")
-            stdout.write(TEXT_EVENT + "\n")
+            _emit_events(env, stdout, stderr)
             return Mock(returncode=0)
 
         def fake_detached(argv, *, env, timeout, **_kw):
@@ -257,6 +265,7 @@ class JobBenchProviderTests(ProviderLauncherBase):
         self.assertIn("=== harness eval", got["console"])
         logs = list((self.root / "jb_store" / ".harness2-logs").glob("*.log"))
         self.assertTrue(logs, "runner wrote no log")
+        self.assertIn("rejected [redacted]", logs[0].read_text())
         self.assert_no_secret_on_disk(got["console"], json.dumps(got["opencode"][0]["cmd"]))
 
     def test_vertex_solver_is_unchanged(self):
@@ -378,7 +387,7 @@ class LabProviderTests(ProviderLauncherBase):
             workspace = Path(_flag(cmd, "--dir"))
             got["opencode"].append({"cmd": list(cmd), "env": dict(env)})
             (workspace / "output" / "memo.md").write_text("memo\n")
-            stdout.write(TEXT_EVENT + "\n")
+            _emit_events(env, stdout, stderr)
             return Mock(returncode=0)
 
         def fake_detached(cmd, *, cwd, env, timeout, **_kw):
@@ -424,6 +433,7 @@ class LabProviderTests(ProviderLauncherBase):
         got = self.run_lab()
         for name in ("config.json", "metrics.json", "opencode_stderr.log"):
             self.assertTrue((got["run_dir"] / name).is_file(), name)
+        self.assertIn("rejected [redacted]", (got["run_dir"] / "opencode_stderr.log").read_text())
         self.assert_no_secret_on_disk(got["console"], json.dumps(got["adapter_cmd"]))
 
     def test_vertex_solver_keeps_its_reasoning_effort(self):
@@ -510,6 +520,18 @@ class ProposerProviderTests(ProviderLauncherBase):
                 meta_path = Path(str(reply.audit).replace(".response.md", ".meta.json"))
                 meta = json.loads(meta_path.read_text())
                 self.assertEqual(meta["model"], model)
+        self.assert_no_secret_on_disk()
+
+    def test_provider_echo_is_redacted_from_the_final_reply_and_audit(self):
+        self.bun.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os\n"
+            "key = os.environ['UNUSUAL_CREDENTIAL']\n"
+            f"open({str(self.record)!r}, 'w').write('{{}}')\n"
+            "print(json.dumps({'type':'text', 'part':{'type':'text', 'text':key}}))\n"
+        )
+        _, reply = self.call(SOLVER)
+        self.assertEqual(reply.text.strip(), "[redacted]")
         self.assert_no_secret_on_disk()
 
 

@@ -191,6 +191,7 @@ CLI_AUTH_ENV = frozenset(
         "CLAUDE_CODE_OAUTH_TOKEN_FILE",
         "CLAUDE_CODE_OAUTH_TOKEN_FD",
         "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
         "CODEX_AUTH_JSON",
@@ -216,6 +217,7 @@ def cli_provider(model: str) -> str | None:
 SCRUB_ENV = CLI_AUTH_ENV | frozenset(
     {
         "HARNESS2_PROVIDERS",
+        "HARNESS2_OPENCODE_KEY_ENV",
         "OPENCODE_AUTH_CONTENT",
         "JUDGE_API_KEY",
         "VERTEX_PROXY_KEY",
@@ -253,13 +255,7 @@ def scrub_env(
     dynamic = {p.api_key_env for p in providers().values() if p.api_key_env}
     if base_env is not None and (raw := src.get("HARNESS2_PROVIDERS")):
         dynamic.update(p.api_key_env for p in _parse_providers(raw).values() if p.api_key_env)
-    dynamic.update(
-        k
-        for k in src
-        if k.endswith(
-            ("_API_KEY", "_AUTH_TOKEN", "_ACCESS_TOKEN", "_OAUTH_TOKEN", "_REFRESH_TOKEN")
-        )
-    )
+    dynamic.update(k for k in src if k.endswith(("_KEY", "_TOKEN", "_SECRET")))
     drop = (SCRUB_ENV | dynamic) - set(keep)
     return {k: v for k, v in src.items() if k not in drop}
 
@@ -271,6 +267,12 @@ _PROVIDER_KEYS = {
     "openai": ("OPENAI_API_KEY",),
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"),
     "mistral": ("MISTRAL_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "xai": ("XAI_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "azure": ("AZURE_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "togetherai": ("TOGETHER_API_KEY",),
     "google": ("GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"),
     "amazon-bedrock": (
         "AWS_ACCESS_KEY_ID",
@@ -367,6 +369,7 @@ def _parse_providers(raw: str) -> dict[str, ChatProvider]:
                 "LC_ALL",
                 "TERM",
                 "HARNESS2_PROVIDERS",
+                "HARNESS2_OPENCODE_KEY_ENV",
                 "OPENCODE_CONFIG_CONTENT",
             }
         ):
@@ -406,9 +409,10 @@ def validate_models(*, judge: bool = False, substrate: str = "oc") -> bool:
     require("HARNESS2_SOLVER_MODEL", needed_by="executor rollouts")
     if judge:
         require("HARNESS2_JUDGE_MODEL", needed_by="benchmark judging")
-    models = {"improver": IMPROVER_MODEL}
+    models = {}
     if substrate == "oc":
         models["solver"] = SOLVER_MODEL_OC
+    models["improver"] = IMPROVER_MODEL
     for role, model in models.items():
         validate_model(model, role)
     adc = any(model.partition("/")[0] in VERTEX_PROVIDERS for model in models.values())
@@ -433,12 +437,15 @@ def opencode_env(model: str, base_env: Mapping[str, str] | None = None) -> dict[
     """Configure just this invocation, leaving the workspace and global config alone."""
     child = scrub_env(base_env, keep=provider_keys(model))
     provider = chat_provider(model)
+    if provider or model.partition("/")[0] in _PROVIDER_KEYS:
+        child.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
     if not provider:
         return child
     name, _, model_id = opencode_model(model).partition("/")
     if provider.api_key_env and not child.get(provider.api_key_env, "").strip():
         raise ConfigError(f"Set {provider.api_key_env} for {model.partition('/')[0]}")
-    child.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+    if provider.api_key_env:
+        child["HARNESS2_OPENCODE_KEY_ENV"] = provider.api_key_env
     child.pop("VARIANT", None)
     child["OPENCODE_CONFIG_CONTENT"] = json.dumps(
         {

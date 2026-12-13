@@ -98,7 +98,7 @@ def _messages(stdin: str) -> list[dict]:
     return [json.loads(line) for line in stdin.splitlines() if line.strip()]
 
 
-def _infer_argv(model: str) -> list[str]:
+def _infer_argv(model: str, profiles: Path) -> list[str]:
     return [
         "--no-auto-update",
         "--output-format",
@@ -115,6 +115,12 @@ def _infer_argv(model: str) -> list[str]:
         "Edit",
         "--allow",
         "Write",
+        "--deny",
+        f"Read({profiles}/**)",
+        "--deny",
+        f"Grep({profiles}/**)",
+        "--deny",
+        f"Edit({profiles}/**)",
         "--tools",
         "read_file,grep,list_dir,write,search_replace",
         "--no-subagents",
@@ -128,8 +134,8 @@ def _infer_argv(model: str) -> list[str]:
 class NativeGrokTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.home = self.root / "home"
-        self.home.mkdir(mode=0o700)
+        self.home = self.root / "profiles/grok"
+        self.home.mkdir(mode=0o700, parents=True)
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
         self.record = self.root / "record.json"
@@ -288,7 +294,7 @@ class NativeGrokTests(unittest.TestCase):
         self.reply(payload)
         self.assertEqual(self.infer(prompt=prompt), ("done", 126890500 / 10_000_000_000))
         call = self.calls()[0]
-        self.assertEqual(call["argv"], _infer_argv("grok-4.5"))
+        self.assertEqual(call["argv"], _infer_argv("grok-4.5", self.home.parent.resolve()))
         self.assertEqual(call["stdin"], prompt)
         self.assertNotIn(prompt, call["argv"])
         self.assertEqual(Path(call["cwd"]).resolve(), self.workspace.resolve())
@@ -338,7 +344,9 @@ class NativeGrokTests(unittest.TestCase):
             grok.infer(self.session, "xai/grok-4", self.workspace, "edit", 30),
             ("done", 0.0),
         )
-        self.assertEqual(self.calls()[0]["argv"], _infer_argv("xai/grok-4"))
+        self.assertEqual(
+            self.calls()[0]["argv"], _infer_argv("xai/grok-4", self.home.parent.resolve())
+        )
 
     def test_reject_incomplete_headless_results(self):
         payloads = (
@@ -429,4 +437,5 @@ class NativeGrokTests(unittest.TestCase):
         with self.assertRaises(ConfigError) as caught:
             self.infer(timeout=1)
         self.assertLess(time.monotonic() - started, 5)
-        self.assert_safe(caught)
+        self.assertEqual(str(caught.exception), "grok CLI timed out after 1s")
+        self.assertNotIn("private-marker", "".join(traceback.format_exception(caught.exception)))

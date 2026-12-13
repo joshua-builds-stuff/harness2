@@ -58,6 +58,9 @@ with open({str(self.receipt)!r}, 'a') as out:
                 "XAI_API_KEY",
                 "GROK_CODE_XAI_API_KEY",
                 "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_MESSAGING_TOKEN",
+                "PRIVATE_KEY",
+                "UNKNOWN_SECRET",
                 "CODEX_ACCESS_TOKEN",
                 "GROK_REFRESH_TOKEN",
                 "PRIVATE_PROVIDER_CREDENTIAL",
@@ -138,6 +141,8 @@ with open({str(self.receipt)!r}, 'a') as out:
             for name in config.CLI_AUTH_ENV:
                 self.assertNotEqual(env.get(name), "private-marker")
             self.assertNotIn("HARNESS2_AUTH_DIR", env)
+            for name in ("CLAUDE_CODE_MESSAGING_TOKEN", "PRIVATE_KEY", "UNKNOWN_SECRET"):
+                self.assertNotIn(name, env)
         for name in ("CLAUDE_CODE_OAUTH_TOKEN", "CODEX_ACCESS_TOKEN", "GROK_REFRESH_TOKEN"):
             os.environ["HARNESS2_PROVIDERS"] = json.dumps(
                 {"bad": {"base_url": "https://example.invalid", "api_key_env": name}}
@@ -223,9 +228,35 @@ marker.unlink()
     def test_codex_does_not_reuse_responses_config(self):
         auth.main(["codex", "login"])
         path = self.profiles / "codex/.codex/config.toml"
-        path.write_text(path.read_text() + 'model_provider = "harness2"\n')
-        with self.assertRaisesRegex(config.ConfigError, "clean HARNESS2_AUTH_DIR"):
+        base = path.read_text()
+        for extra in ('model_provider="harness2"', 'notify=["cmd"]', "[otel]", "[mcp_servers]"):
+            path.write_text(base + extra + "\n")
+            with self.assertRaisesRegex(config.ConfigError, "clean HARNESS2_AUTH_DIR"):
+                native.check("codex")
+        path.write_text(base)
+        (path.parent / "auth.json").symlink_to(self.root / "missing")
+        with self.assertRaisesRegex(config.ConfigError, "linked files"):
             native.check("codex")
+
+    def test_no_linked_or_special_files_in_audit(self):
+        session = self.root / "session"
+        files = session / "context/harness"
+        files.mkdir(parents=True)
+        external = self.root / "outside"
+        external.write_text("private-marker")
+        audit = self.root / "audit"
+        prop = Proposer(ChannelSpec("native_cli", "codex-cli/model"), audit)
+        target = files / "prompt.md"
+        for link in (
+            lambda: target.symlink_to(external),
+            lambda: target.hardlink_to(external),
+            lambda: os.mkfifo(target),
+        ):
+            link()
+            with self.assertRaises(config.ConfigError):
+                prop._harvest(session, "context/harness", "check")
+            self.assertFalse(audit.exists())
+            target.unlink()
 
     def test_forbid_profiles_in_artifacts_or_checkout(self):
         for root in (config.ROOT, config.RUNS):

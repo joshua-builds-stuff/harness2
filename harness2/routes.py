@@ -16,7 +16,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from . import config
 
@@ -37,7 +39,18 @@ def jobbench_judge() -> JudgeRoute:
     model = config.JUDGE_MODEL
     if config.env("HARNESS2_JUDGE_BASE_URL"):
         config.validate_url(config.JB_JUDGE_API_BASE, "HARNESS2_JUDGE_BASE_URL")
-        if not config.JB_JUDGE_API_KEY:
+        # Preserve explicit Vertex regional overrides without sending an ADC
+        # token to an arbitrary OpenAI-compatible endpoint.
+        url = urlsplit(config.JB_JUDGE_API_BASE)
+        vertex = (
+            url.scheme == "https"
+            and url.port in (None, 443)
+            and re.fullmatch(r"(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com", url.hostname or "")
+            and re.fullmatch(
+                r"/v1(?:beta1)?/projects/[^/]+/locations/[^/]+/endpoints/openapi/?", url.path
+            )
+        )
+        if not config.JB_JUDGE_API_KEY and not vertex:
             raise config.ConfigError("Set HARNESS2_JUDGE_API_KEY for HARNESS2_JUDGE_BASE_URL")
         return JudgeRoute(model, config.JB_JUDGE_API_BASE)
     if provider := config.chat_provider(model):

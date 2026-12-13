@@ -127,6 +127,15 @@ def infer(session: Session, model: str, cwd: Path, prompt: str, timeout: int) ->
         _WORKSPACE_TOOLS,
         "--setting-sources",
         "user",
+        "--settings",
+        json.dumps(
+            {
+                "permissions": {
+                    "blockReadsOutsideWorkingDirectories": True,
+                    "blockWritesOutsideWorkingDirectories": True,
+                }
+            }
+        ),
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",

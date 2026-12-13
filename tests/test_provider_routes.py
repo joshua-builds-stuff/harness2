@@ -70,6 +70,16 @@ class ProviderRoutes(unittest.TestCase):
             "google",
             "anthropic",
             "amazon-bedrock",
+            "mistral",
+            "openrouter",
+            "azure",
+            "deepseek",
+            "togetherai",
+            "xai",
+            "groq",
+            "claude-cli",
+            "codex-cli",
+            "grok-cli",
             "google-vertex",
             "google-vertex-anthropic",
             "vertex",
@@ -77,6 +87,29 @@ class ProviderRoutes(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(config.ConfigError, "reserved"):
                 os.environ["HARNESS2_PROVIDERS"] = json.dumps({name: LOCAL})
                 config.providers()
+
+    def test_builtin_slash_ids_keep_only_the_selected_credential(self):
+        providers = {
+            "openrouter": "OPENROUTER_API_KEY",
+            "xai": "XAI_API_KEY",
+            "azure": "AZURE_API_KEY",
+            "deepseek": "DEEPSEEK_API_KEY",
+            "groq": "GROQ_API_KEY",
+            "togetherai": "TOGETHER_API_KEY",
+        }
+        with patch.dict(
+            os.environ,
+            dict.fromkeys(providers.values(), "stub-only"),
+            GOOGLE_APPLICATION_CREDENTIALS="/adc.json",
+        ):
+            for provider, key in providers.items():
+                model = provider + "/anthropic/claude-test"
+                config.validate_model(model, "solver")
+                self.assertEqual(config.opencode_model(model), model)
+                child = config.opencode_env(model)
+                self.assertEqual(set(child) & set(providers.values()), {key})
+                self.assertNotIn("GOOGLE_APPLICATION_CREDENTIALS", child)
+                self.assertNotIn("PRIVATE_ROUTE", child)
 
     def test_substrate_environment_can_have_its_own_registry(self):
         incoming = {
@@ -224,6 +257,25 @@ class ProviderRoutes(unittest.TestCase):
                 (route.model, route.base_url), ("router/raw/id", "https://explicit.invalid")
             )
             self.assertIsNone(route.provider)
+
+    def test_only_explicit_vertex_openapi_urls_can_get_adc(self):
+        host = "us-west1-aiplatform.googleapis.com"
+        path = "/v1/projects/test/locations/us-west1/endpoints/openapi"
+        url = "https://" + host + path
+        with (
+            patch.dict(os.environ, HARNESS2_JUDGE_BASE_URL=url),
+            patch.multiple(config, JUDGE_MODEL="google/gemini-x", JB_JUDGE_API_BASE=url),
+        ):
+            self.assertTrue(routes.jobbench_judge().uses_adc)
+            self.assertEqual(routes.jobbench_judge().model, "google/gemini-x")
+            for wrong in (
+                "http://" + host + path,
+                "https://" + host + ".invalid" + path,
+                "https://" + host + ":8080" + path,
+                "https://" + host + "/other",
+            ):
+                with patch.object(config, "JB_JUDGE_API_BASE", wrong):
+                    self.check_failure("jb", "oc", "HARNESS2_JUDGE_API_KEY")
 
     def test_judge_process_gets_only_its_key_and_full_model_id(self):
         adapter = JobBenchAdapter(store_root=self.root)

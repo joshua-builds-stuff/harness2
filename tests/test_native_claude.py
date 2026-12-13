@@ -94,6 +94,9 @@ class NativeClaudeTests(unittest.TestCase):
             self.assertEqual(argv[argv.index(flag) + 1], value)
         for flag in ("-p", "--strict-mcp-config", "--no-session-persistence"):
             self.assertIn(flag, argv)
+        permissions = json.loads(argv[argv.index("--settings") + 1])["permissions"]
+        self.assertTrue(permissions["blockReadsOutsideWorkingDirectories"])
+        self.assertTrue(permissions["blockWritesOutsideWorkingDirectories"])
         for flag in ("--bare", "--dangerously-skip-permissions", "edit"):
             self.assertNotIn(flag, argv)
         self.assertEqual(self.run_cli.call_args.kwargs["prompt"], "edit")

@@ -136,13 +136,17 @@ def infer(session: Session, model: str, cwd: Path, prompt: str, timeout: int) ->
     ):
         raise session.error()
 
+    # --sandbox overrides named permission profiles. Permit tool reads only in the
+    # workspace and runtime paths, keeping the CLI-managed login out of scope.
     args = [
         "exec",
         "--json",
         "--ephemeral",
         "--skip-git-repo-check",
-        "--sandbox",
-        "workspace-write",
+        "-c",
+        'default_permissions="harness2"',
+        "-c",
+        'permissions.harness2.filesystem={":minimal"="read",":workspace_roots"={"."="write"}}',
         "--model",
         model,
         "-c",

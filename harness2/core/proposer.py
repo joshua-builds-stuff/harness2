@@ -25,6 +25,7 @@ import hashlib
 import json
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -40,6 +41,15 @@ SYSTEM_ARG_MAX = 120_000
 
 MAX_CONCURRENCY = int(config.PROPOSER_CONCURRENCY)
 _SEM = threading.BoundedSemaphore(MAX_CONCURRENCY) if MAX_CONCURRENCY > 0 else None
+
+
+def _check_output(path: Path, root: Path) -> None:
+    """Reject redirections to files outside a session before reading or archiving."""
+    if path.resolve() != root.resolve() / path.relative_to(root):
+        raise config.ConfigError("Refusing to read a linked improver output")
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+        raise config.ConfigError("Refusing linked or special files in improver output")
 
 
 def _obj(d: dict, key: str) -> dict:
@@ -308,13 +318,22 @@ class Proposer:
             stderr=subprocess.PIPE,
             timeout=wall,
         )
+        key = env.get(env.get("HARNESS2_OPENCODE_KEY_ENV", ""))
+        if key:
+            p.stdout = p.stdout.replace(key, "[redacted]")
+            p.stderr = p.stderr.replace(key, "[redacted]")
         cost = _opencode_cost(p.stdout)
         text, err = _opencode_stdout(p.stdout)
         if err:
             return "", cost, err
         ans = out / "answer.md"
-        if ans.is_file() and ans.read_text(errors="replace").strip():
-            return ans.read_text(errors="replace"), cost, ""
+        if ans.is_file():
+            _check_output(ans, cwd)
+            answer = ans.read_text(errors="replace")
+            if key:
+                answer = answer.replace(key, "[redacted]")
+            if answer.strip():
+                return answer, cost, ""
         if text.strip():
             return text, cost, ""
         tail = _strip_oc_banner(p.stderr or "").strip()[-300:]
@@ -325,10 +344,13 @@ class Proposer:
         src = tmp / sub
         if not src.is_dir():
             return None
-        # An edited workspace must never cause the audit copy to follow a link
-        # to a login profile or another file outside the session.
-        if src.resolve() != tmp.resolve() / sub or any(p.is_symlink() for p in src.rglob("*")):
-            raise config.ConfigError("Refusing to harvest symbolic links from an improver session")
+        _check_output(src, tmp)
+        provider = config.chat_provider(self.spec.model)
+        key = config.env(provider.api_key_env) if provider and provider.api_key_env else None
+        for path in src.rglob("*"):
+            _check_output(path, tmp)
+            if key and path.is_file() and key.encode() in path.read_bytes():
+                raise config.ConfigError("Refusing to archive a provider credential")
         dest = Path(self.audit_dir or tempfile.mkdtemp(prefix="harness2-harvest-"))
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", label)
         if cache_key:

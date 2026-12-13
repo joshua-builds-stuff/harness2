@@ -30,7 +30,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import Session
+from . import Session, kill_group
 
 # 1 USD = 10^10 ticks. Headless JSON omits both cost fields when the bill is
 # partial, and OAuth sessions often omit them entirely. Absence is not a
@@ -121,9 +121,10 @@ def check(session: Session) -> None:
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
+            start_new_session=True,
         ) as proc:
             # Bound the entire exchange, including a stalled or partial JSON line.
-            deadline = threading.Timer(30, proc.kill)
+            deadline = threading.Timer(30, kill_group, args=(proc,))
             deadline.start()
             try:
                 print(_initialize_line(), file=proc.stdin, flush=True)
@@ -148,7 +149,7 @@ def check(session: Session) -> None:
             finally:
                 deadline.cancel()
                 if proc.poll() is None:
-                    proc.kill()
+                    kill_group(proc)
     except (OSError, ValueError, subprocess.SubprocessError):
         raise session.error() from None
 
@@ -212,6 +213,12 @@ def infer(session: Session, model: str, cwd: Path, prompt: str, timeout: int) ->
         "Edit",
         "--allow",
         "Write",
+        "--deny",
+        f"Read({session.home.parent.resolve()}/**)",
+        "--deny",
+        f"Grep({session.home.parent.resolve()}/**)",
+        "--deny",
+        f"Edit({session.home.parent.resolve()}/**)",
         "--tools",
         _FILE_TOOLS,
         "--no-subagents",

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterable
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -170,10 +171,15 @@ def invoke(args_extra: list[str], *, base: list[str], env: dict, timeout: int,
     """One `opencode run`, appending its JSON stream to session_path."""
     with open(session_path, "a" if append else "w", encoding="utf-8") as out, \
          open(log_path, "a", encoding="utf-8") as err:
-        proc = subprocess.run(
-            ["timeout", "--kill-after=30s", str(int(max(30, timeout)))] + base + args_extra,
-            stdout=out, stderr=err, env=env, cwd=str(BENCH_ROOT),
-        )
+        streams = nullcontext((out, err))
+        if env.get("HARNESS2_OPENCODE_KEY_ENV"):
+            from harness2.benchmarks._safe_streams import filtered_streams
+            streams = filtered_streams(out, err, env)
+        with streams as (stdout, stderr):
+            proc = subprocess.run(
+                ["timeout", "--kill-after=30s", str(int(max(30, timeout)))] + base + args_extra,
+                stdout=stdout, stderr=stderr, env=env, cwd=str(BENCH_ROOT),
+            )
     return proc.returncode
 
 

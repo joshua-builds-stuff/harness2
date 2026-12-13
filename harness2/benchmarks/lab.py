@@ -405,9 +405,14 @@ def _judge_keys(model: str) -> tuple[str, ...]:
 
 def _lab_env(*, keep: tuple[str, ...] = (), model: str = "") -> dict[str, str]:
     """LAB subprocess env; `keep` lists the scrubbed credentials the subprocess still needs."""
+    child = config.opencode_env(model) if model else config.scrub_env(keep=keep)
+    pythonpath = str(config.lab_repo())
+    if "HARNESS2_OPENCODE_KEY_ENV" in child:
+        # The overlay uses the same log filter as JobBench, under LAB's own interpreter.
+        pythonpath += os.pathsep + str(config.PKG.parent)
     return {
-        **(config.opencode_env(model) if model else config.scrub_env(keep=keep)),
-        "PYTHONPATH": str(config.lab_repo()),
+        **child,
+        "PYTHONPATH": pythonpath,
         "PATH": f"{config.LAB_PYTHON.parent}:{config.BUN.parent}:{config.CODEX_DIST}/codex-path:"
         + os.environ.get("PATH", ""),
     }

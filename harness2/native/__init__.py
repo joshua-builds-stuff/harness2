@@ -19,14 +19,21 @@ from __future__ import annotations
 import fcntl
 import os
 import shutil
+import signal
 import subprocess
 import tomllib
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 
 from .. import config
+
+
+def kill_group(proc: subprocess.Popen) -> None:
+    """Do not leave a CLI's tools running after its workspace or lock is released."""
+    with suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 @dataclass(frozen=True)
@@ -51,16 +58,24 @@ class Session:
         timeout: int = 30,
     ) -> subprocess.CompletedProcess[str]:
         try:
-            return subprocess.run(
+            with subprocess.Popen(
                 [self.binary, *args],
                 cwd=cwd or self.home,
                 env=self.env,
-                input=prompt,
-                stdin=subprocess.DEVNULL if prompt is None else None,
-                capture_output=True,
+                stdin=subprocess.DEVNULL if prompt is None else subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=timeout,
-            )
+                start_new_session=True,
+            ) as proc:
+                try:
+                    stdout, stderr = proc.communicate(prompt, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    kill_group(proc)
+                    raise config.ConfigError(
+                        f"{self.provider} CLI timed out after {timeout}s"
+                    ) from None
+                return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
         except (OSError, subprocess.SubprocessError, UnicodeError):
             raise self.error() from None
 
@@ -104,8 +119,8 @@ def _codex_config(session: Session, login: bool) -> None:
     """A dedicated, file-backed ChatGPT login, separate from the Responses substrate."""
     root = Path(session.env["CODEX_HOME"])
     path = root / "config.toml"
-    if path.is_symlink():
-        raise config.ConfigError("Use a dedicated Codex profile without a linked config.toml")
+    if path.is_symlink() or (root / "auth.json").is_symlink():
+        raise config.ConfigError("Use a dedicated Codex profile without linked files")
     if login and not path.exists():
         root.mkdir(mode=0o700, exist_ok=True)
         with path.open("x", encoding="utf-8") as file:
@@ -118,8 +133,7 @@ def _codex_config(session: Session, login: bool) -> None:
     if (
         data.get("cli_auth_credentials_store") != "file"
         or data.get("forced_login_method") != "chatgpt"
-        or data.keys()
-        & {"model_provider", "model_providers", "openai_base_url", "chatgpt_base_url", "profiles"}
+        or data.keys() - {"cli_auth_credentials_store", "forced_login_method", "projects", "notice"}
     ):
         raise config.ConfigError("Use a clean HARNESS2_AUTH_DIR and run harness2-auth codex login")
 
@@ -141,7 +155,7 @@ def locked_session(provider: str, *, login: bool = False):
         raise session.error()
     if home.stat().st_uid != os.getuid() or home.stat().st_mode & 0o077:
         raise config.ConfigError(f"Use a private {provider} login directory with permissions 0700")
-    if (home / f".{provider}").is_symlink():
+    if (home / f".{provider}").is_symlink() or (home / ".harness2.lock").is_symlink():
         raise config.ConfigError(f"Use a dedicated {provider} login directory without symlinks")
     with (home / ".harness2.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

@@ -45,9 +45,9 @@ provider, cloud, host, and CLI auth tokens listed in `SCRUB_ENV` and
 call needs, so a harness tool that needs another listed token, such as
 `GITHUB_TOKEN`, does not receive it. The same applies to every key variable
 named in [`HARNESS2_PROVIDERS`](#third-party-models) and to any variable ending
-in `_API_KEY`, `_AUTH_TOKEN`, `_ACCESS_TOKEN`, `_OAUTH_TOKEN`, or
-`_REFRESH_TOKEN`. Setup and local helpers such as the render bridge also scrub
-these variables. Native CLI OAuth subprocesses go further and use a minimal
+in `_KEY`, `_TOKEN`, or `_SECRET`. Setup and local helpers such as the render
+bridge also scrub these variables, including private registry tokens. Native
+CLI OAuth subprocesses go further and use a minimal
 environment allowlist (`PATH`, `LANG`, `LC_ALL`, `TERM`) plus isolated
 per-provider profile directories.
 
@@ -106,7 +106,8 @@ HARNESS2_JUDGE_MODEL=router/anthropic/claude-sonnet-4 # JobBench only
   placeholder.
 - An alias starts with a lowercase letter, followed by lowercase letters,
   digits, or hyphens. Native provider names (`openai`, `anthropic`, `google`,
-  `amazon-bedrock`, `mistral`, `vertex`), native CLI prefixes (`claude-cli`,
+  `amazon-bedrock`, `mistral`, `vertex`, `openrouter`, `xai`, `azure`, `groq`,
+  `deepseek`, `togetherai`), native CLI prefixes (`claude-cli`,
   `codex-cli`, `grok-cli`), and names starting with `google-vertex`, `gemini` or
   `claude` are reserved.
 - Only the first slash is parsed: `router/anthropic/claude-sonnet-4` sends
@@ -114,11 +115,20 @@ HARNESS2_JUDGE_MODEL=router/anthropic/claude-sonnet-4 # JobBench only
 - OpenCode executor and improver endpoints must support streaming and tool
   calls.
 
+For example, `openrouter/anthropic/claude-sonnet-4` uses OpenCode's built-in
+OpenRouter provider. The `router` alias above selects the declared endpoint.
+If you previously passed another prefix through to OpenCode, preflight now
+rejects unknown prefixes. Declare a new alias if the service supports Chat
+Completions. Other protocols need a native adapter.
+
 The [Codex executor](#codex-executor) uses its own `HARNESS2_CODEX_*` Responses
 API settings, not `HARNESS2_PROVIDERS`. With a custom executor model, set
 `HARNESS2_CODEX_MODEL` explicitly for `--substrate cx`. On JobBench,
 `HARNESS2_JUDGE_BASE_URL` and `HARNESS2_JUDGE_API_KEY` take precedence when set,
-and `HARNESS2_JUDGE_MODEL` is then sent unchanged. A JobBench configuration that
+and `HARNESS2_JUDGE_MODEL` is then sent unchanged. An override requires its
+own key unless the URL is a standard HTTPS Vertex OpenAPI endpoint. For
+Vertex ADC, you can leave both settings empty and select the region with
+`GOOGLE_CLOUD_LOCATION`. A JobBench configuration that
 uses only custom providers needs no `GOOGLE_CLOUD_PROJECT` or Google
 credentials.
 
@@ -172,8 +182,21 @@ checkout and the run tree **before login**. Each provider gets a private
 directory (mode 0700), its own `HOME` and XDG paths, and where applicable
 `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Codex uses a file-backed ChatGPT login
 separate from the Responses endpoint. Leave these profiles free of API keys,
-custom endpoints and plugins. Run untrusted workloads under a separate OS
-account or container. Environment isolation cannot block same-user file reads.
+custom endpoints and plugins.
+
+Use recent CLI versions with [Claude Code workspace read and write restrictions](https://code.claude.com/docs/en/settings),
+[Codex permission profiles](https://developers.openai.com/codex/permissions)
+and [Grok deny rules](https://docs.grok.com/build/features/permissions).
+Claude Code gets file tools limited to its working directory. Codex tools get
+minimal runtime reads and workspace writes. Grok gets file tools with deny
+rules for the login directory. The harness rejects links and special files
+when copying edits into the audit directory.
+
+These controls depend on the installed CLI. Same-user processes may still
+have filesystem access to credentials. A malicious task or trajectory could
+induce an agent to copy sensitive data into its reply or workspace. Both are
+retained as run artifacts. Only run trusted inputs with personal logins.
+Use separate OS accounts or containers and scoped credentials for untrusted work.
 
 A per-profile lock serializes login, checks and model calls to protect
 refreshes. Harness² checks login before the benchmark starts and again before

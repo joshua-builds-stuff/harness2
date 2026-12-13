@@ -16,6 +16,7 @@
 
 import json
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -75,7 +76,13 @@ class NativeCodexTests(unittest.TestCase):
         self.assertEqual(argv[0], "exec")
         self.assertEqual(argv[-1], "-")
         self.assertEqual(argv[argv.index("--model") + 1], "gpt-test")
-        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        self.assertNotIn("--sandbox", argv)
+        self.assertIn('default_permissions="harness2"', argv)
+        override = next(arg for arg in argv if arg.startswith("permissions.harness2."))
+        self.assertEqual(
+            tomllib.loads(override)["permissions"]["harness2"]["filesystem"],
+            {":minimal": "read", ":workspace_roots": {".": "write"}},
+        )
         for flag in (
             "--json",
             "--ephemeral",
@@ -130,8 +137,13 @@ class NativeCodexTests(unittest.TestCase):
     def test_timeout_does_not_expose_cli_output(self):
         self.runner.stop()
         with (
-            patch("subprocess.run", side_effect=subprocess.TimeoutExpired(["private-marker"], 1)),
-            self.assertRaises(ConfigError) as error,
+            patch("subprocess.Popen") as launch,
+            patch("os.killpg") as kill,
+            self.assertRaisesRegex(ConfigError, "timed out") as error,
         ):
+            proc = launch.return_value.__enter__.return_value
+            proc.communicate.side_effect = subprocess.TimeoutExpired(["private-marker"], 1)
             self.session.run(["login", "status"])
+        self.assertTrue(launch.call_args.kwargs["start_new_session"])
+        kill.assert_called_once()
         self.assertNotIn("private-marker", str(error.exception))
