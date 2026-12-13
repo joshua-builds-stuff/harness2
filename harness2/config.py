@@ -184,7 +184,36 @@ TRANSPORT_ATTEMPTS = 2
 PROPOSER_CONCURRENCY = 2
 
 
-SCRUB_ENV = frozenset(
+# These are owned exclusively by the official CLIs. No endpoint may use them as keys.
+CLI_AUTH_ENV = frozenset(
+    {
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE",
+        "CLAUDE_CODE_OAUTH_TOKEN_FD",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "CODEX_AUTH_JSON",
+        "CODEX_ACCESS_TOKEN",
+        "CHATGPT_ACCESS_TOKEN",
+        "OPENAI_ACCESS_TOKEN",
+        "GROK_HOME",
+        "GROK_ACCESS_TOKEN",
+        "GROK_REFRESH_TOKEN",
+        "XAI_ACCESS_TOKEN",
+        "XAI_REFRESH_TOKEN",
+        "HARNESS2_AUTH_DIR",
+    }
+)
+CLI_PROVIDERS = {"claude-cli", "codex-cli", "grok-cli"}
+
+
+def cli_provider(model: str) -> str | None:
+    name, _, _ = model.partition("/")
+    return name.removesuffix("-cli") if name in CLI_PROVIDERS else None
+
+
+SCRUB_ENV = CLI_AUTH_ENV | frozenset(
     {
         "HARNESS2_PROVIDERS",
         "OPENCODE_AUTH_CONTENT",
@@ -222,7 +251,15 @@ def scrub_env(
     src = os.environ if base_env is None else base_env
     # Key names are user-defined, including for providers unused by this run.
     dynamic = {p.api_key_env for p in providers().values() if p.api_key_env}
-    dynamic.update(k for k in src if k.endswith(("_API_KEY", "_AUTH_TOKEN", "_ACCESS_TOKEN")))
+    if base_env is not None and (raw := src.get("HARNESS2_PROVIDERS")):
+        dynamic.update(p.api_key_env for p in _parse_providers(raw).values() if p.api_key_env)
+    dynamic.update(
+        k
+        for k in src
+        if k.endswith(
+            ("_API_KEY", "_AUTH_TOKEN", "_ACCESS_TOKEN", "_OAUTH_TOKEN", "_REFRESH_TOKEN")
+        )
+    )
     drop = (SCRUB_ENV | dynamic) - set(keep)
     return {k: v for k, v in src.items() if k not in drop}
 
@@ -300,6 +337,7 @@ def _parse_providers(raw: str) -> dict[str, ChatProvider]:
             raise ConfigError("Use lowercase provider names matching [a-z][a-z0-9-]*")
         if (
             name in NATIVE_PROVIDERS
+            or name in CLI_PROVIDERS
             or name == "vertex"
             or name.startswith(("google-vertex", "gemini", "claude"))
         ):
@@ -319,7 +357,18 @@ def _parse_providers(raw: str) -> dict[str, ChatProvider]:
         if key is not None and (
             not isinstance(key, str)
             or not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", key)
-            or key in {"PATH", "HOME", "HARNESS2_PROVIDERS", "OPENCODE_CONFIG_CONTENT"}
+            or key in CLI_AUTH_ENV
+            or key.endswith(("_OAUTH_TOKEN", "_REFRESH_TOKEN", "_ACCESS_TOKEN"))
+            or key
+            in {
+                "PATH",
+                "HOME",
+                "LANG",
+                "LC_ALL",
+                "TERM",
+                "HARNESS2_PROVIDERS",
+                "OPENCODE_CONFIG_CONTENT",
+            }
         ):
             raise ConfigError(f"Provider {name} api_key_env must be a variable name or null")
         result[name] = ChatProvider(url.rstrip("/"), key)
@@ -329,6 +378,43 @@ def _parse_providers(raw: str) -> dict[str, ChatProvider]:
 def chat_provider(model: str) -> ChatProvider | None:
     name, sep, _ = model.partition("/")
     return providers().get(name) if sep else None
+
+
+def validate_model(model: str, role: str) -> None:
+    name, _, model_id = model.partition("/")
+    if not name or not all(model_id.split("/")) or re.search(r"[\s\x00-\x1f{}]", model):
+        raise ConfigError(f"{role} requires provider/model with a nonempty model ID")
+    provider = chat_provider(model)
+    if cli_provider(model):
+        if (
+            role != "improver"
+            or model_id.startswith("-")
+            or (name == "codex-cli" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model_id))
+        ):
+            raise ConfigError(
+                "Select a native CLI only in HARNESS2_IMPROVER_MODEL with a valid model ID"
+            )
+        return
+    if not provider and name not in NATIVE_PROVIDERS:
+        raise ConfigError(f"Unknown {role} provider {name}; declare it in HARNESS2_PROVIDERS")
+    if provider and provider.api_key_env and not env(provider.api_key_env, "").strip():
+        raise ConfigError(f"Set {provider.api_key_env} for {role} provider {name}")
+
+
+def validate_models(*, judge: bool = False, substrate: str = "oc") -> bool:
+    """Check shared model settings. Benchmark-specific judge routing lives in routes.py."""
+    require("HARNESS2_SOLVER_MODEL", needed_by="executor rollouts")
+    if judge:
+        require("HARNESS2_JUDGE_MODEL", needed_by="benchmark judging")
+    models = {"improver": IMPROVER_MODEL}
+    if substrate == "oc":
+        models["solver"] = SOLVER_MODEL_OC
+    for role, model in models.items():
+        validate_model(model, role)
+    adc = any(model.partition("/")[0] in VERTEX_PROVIDERS for model in models.values())
+    if adc and not VERTEX_PROJECT:
+        raise ConfigError("Set GOOGLE_CLOUD_PROJECT for Vertex AI")
+    return adc
 
 
 def provider_keys(model: str) -> tuple[str, ...]:

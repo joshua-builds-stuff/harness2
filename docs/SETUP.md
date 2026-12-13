@@ -40,20 +40,24 @@ Shell environment variables take precedence over `.env`.
 to `global`. Your account must have access to each configured model.
 
 The agents and judges Harness² starts do not inherit the judge, bridge,
-provider, cloud and host tokens listed in `SCRUB_ENV` (`harness2/config.py`).
-Each keeps only the key its own model call needs, so a harness tool that needs
-another listed token, such as `GITHUB_TOKEN`, does not receive it. The same
-applies to every key variable named in
-[`HARNESS2_PROVIDERS`](#third-party-models) and to any variable ending in
-`_API_KEY`, `_AUTH_TOKEN`, or `_ACCESS_TOKEN`. Setup and local helpers such as the render bridge also
-scrub these variables.
+provider, cloud, host, and CLI auth tokens listed in `SCRUB_ENV` and
+`CLI_AUTH_ENV` (`harness2/config.py`). Each keeps only the key its own model
+call needs, so a harness tool that needs another listed token, such as
+`GITHUB_TOKEN`, does not receive it. The same applies to every key variable
+named in [`HARNESS2_PROVIDERS`](#third-party-models) and to any variable ending
+in `_API_KEY`, `_AUTH_TOKEN`, `_ACCESS_TOKEN`, `_OAUTH_TOKEN`, or
+`_REFRESH_TOKEN`. Setup and local helpers such as the render bridge also scrub
+these variables. Native CLI OAuth subprocesses go further and use a minimal
+environment allowlist (`PATH`, `LANG`, `LC_ALL`, `TERM`) plus isolated
+per-provider profile directories.
 
 | Setting | Meaning |
 |---|---|
 | `HARNESS2_SOLVER_MODEL` | Executor model in OpenCode's `provider/model` format, or `<alias>/<model>` |
-| `HARNESS2_IMPROVER_MODEL` | Improver model in the same format; defaults to the executor |
+| `HARNESS2_IMPROVER_MODEL` | Improver model in the same format, or `claude-cli/<model>`, `codex-cli/<model>`, `grok-cli/<model>`; defaults to the executor |
 | `HARNESS2_JUDGE_MODEL` | Bare judge model ID; the adapter supplies the Vertex prefix. JobBench also accepts `<alias>/<model>` |
 | `HARNESS2_PROVIDERS` | Optional [third-party providers](#third-party-models) |
+| `HARNESS2_AUTH_DIR` | Optional dedicated root for [native CLI OAuth](#native-cli-oauth-improver-only) profiles; defaults to `~/.local/share/harness2/auth` |
 | `HARNESS2_RUNS_DIR` | Output root; defaults to `runs/` |
 
 The provided configuration uses Vertex Gemini executors and judges, and supports
@@ -61,6 +65,21 @@ either Vertex Claude or Gemini as the improver. LAB also supports the upstream
 judge's direct providers when their credentials are configured. For WorkBuddy,
 setup generates the Gemini solver and judge routes from these settings; rerun
 setup after changing either model.
+
+### Supported auth and route matrix
+
+| Role | Vertex AI (ADC) | API key | Official CLI login | No key |
+|---|---|---|---|---|
+| OpenCode solver on JobBench and LAB | Yes | Native or declared provider | No | Declared provider |
+| Codex Responses solver on all benchmarks | Via the bridge | `HARNESS2_CODEX_*` | No | No |
+| Improver on all benchmarks | Yes | Native or declared provider | Claude Code, Codex, Grok Build | Declared provider |
+| JobBench judge | Gemini | Declared provider or explicit override | No | Declared provider |
+| LAB judge | Gemini or Claude | Native judge SDKs only | No | No |
+| WorkBuddy OpenCode solver and judge | Gemini only | No | No | No |
+
+WorkBuddy requires its two Vertex routes even with a Codex executor.
+The improver handles proposal, selection, composition and reflection independently
+of the solver. Use a new `HARNESS2_RUNS_DIR` after changing routes.
 
 ### Third-party models
 
@@ -80,23 +99,20 @@ HARNESS2_JUDGE_MODEL=router/anthropic/claude-sonnet-4 # JobBench only
 - Each entry takes exactly `base_url` and `api_key_env`, both required.
   `base_url` is the HTTP(S) API root, without `/chat/completions`, credentials,
   a query, or a fragment. `api_key_env` names the variable, in the shell or
-  `.env`, that holds the key; never put the key itself in the JSON. `null`
-  means the endpoint takes no secret; the client SDK may still send a
-  non-secret placeholder.
+  `.env`, that holds the key; never put the key itself in the JSON, and never
+  reference CLI OAuth/session variables (`CLI_AUTH_ENV` or names ending in
+  `_OAUTH_TOKEN`, `_REFRESH_TOKEN`, or `_ACCESS_TOKEN`). `null` means the
+  endpoint takes no secret; the client SDK may still send a non-secret
+  placeholder.
 - An alias starts with a lowercase letter, followed by lowercase letters,
   digits, or hyphens. Native provider names (`openai`, `anthropic`, `google`,
-  `amazon-bedrock`, `mistral`, `vertex`) and names starting with `google-vertex`,
-  `gemini` or `claude` are reserved.
+  `amazon-bedrock`, `mistral`, `vertex`), native CLI prefixes (`claude-cli`,
+  `codex-cli`, `grok-cli`), and names starting with `google-vertex`, `gemini` or
+  `claude` are reserved.
 - Only the first slash is parsed: `router/anthropic/claude-sonnet-4` sends
   `anthropic/claude-sonnet-4` to the `router` endpoint.
 - OpenCode executor and improver endpoints must support streaming and tool
   calls.
-
-| Role | JobBench | LAB | WorkBuddy-Bench |
-|---|---|---|---|
-| OpenCode executor | Yes | Yes | No: Vertex Gemini only |
-| Improver | Yes | Yes | Yes |
-| Judge | Yes | No: native judge providers | No: Vertex Gemini only |
 
 The [Codex executor](#codex-executor) uses its own `HARNESS2_CODEX_*` Responses
 API settings, not `HARNESS2_PROVIDERS`. With a custom executor model, set
@@ -106,8 +122,8 @@ and `HARNESS2_JUDGE_MODEL` is then sent unchanged. A JobBench configuration that
 uses only custom providers needs no `GOOGLE_CLOUD_PROJECT` or Google
 credentials.
 
-Run `harness2-setup` and `harness2-check` as for any other model; the check
-checks the selected key variables without calling a model. A custom JobBench
+After setup, `harness2-check` verifies the selected key variables without
+calling a model. A custom JobBench
 judge must accept the benchmark’s chat requests, including `max_completion_tokens`.
 Set `JUDGE_MAX_COMPLETION_TOKENS` to reduce its default 65536 token budget.
 
@@ -117,6 +133,63 @@ restrict the filesystem: the executor and improver can run shell commands, so
 they can read their own key and any readable file, including `.env`. Use
 scoped, revocable keys, and keep `.env` out of the agents' reach where that
 matters.
+
+### Native CLI OAuth (improver only)
+
+Install the unmodified official CLI for your account and put it on `PATH`.
+You can also point `HARNESS2_CLAUDE_BIN`, `HARNESS2_CODEX_BIN` or
+`HARNESS2_GROK_BIN` at its executable. Use a version that supports headless
+file editing. Reinstall the editable package if the new `harness2-auth`
+command is missing.
+
+| CLI | Sign in | Check login | Sign out |
+|---|---|---|---|
+| [Claude Code](https://code.claude.com/docs/en/authentication) | `harness2-auth claude login` | `harness2-auth claude status` | `harness2-auth claude logout` |
+| [Codex](https://developers.openai.com/codex/auth) | `harness2-auth codex login` | `harness2-auth codex status` | `harness2-auth codex logout` |
+| [Grok Build](https://docs.grok.com/build/cli/reference) | `harness2-auth grok login` | `harness2-auth grok status` | `harness2-auth grok logout` |
+
+The helper runs the vendor's own login and logout commands. Choose your
+Claude subscription, ChatGPT or Grok account. On a headless host, Codex and
+Grok support adding `--device-auth` to the login command. To reauthenticate,
+sign out, sign in again and check the login.
+
+Set one improver in `.env` and run the usual benchmark commands. Replace
+`<model>` with a model available on your plan.
+
+```dotenv
+HARNESS2_IMPROVER_MODEL=claude-cli/sonnet
+# HARNESS2_IMPROVER_MODEL=codex-cli/<model>
+# HARNESS2_IMPROVER_MODEL=grok-cli/<model>
+```
+
+Each CLI owns its credentials and refreshes them. Never put login tokens in
+`.env` or use them as API keys. Harness² does not read token files or relay
+tokens to the other providers. See [Claude Code's usage terms](https://code.claude.com/docs/en/legal-and-compliance).
+
+Profiles live under `~/.local/share/harness2/auth/<provider>`. To relocate
+them, set `HARNESS2_AUTH_DIR` to a dedicated absolute directory outside this
+checkout and the run tree **before login**. Each provider gets a private
+directory (mode 0700), its own `HOME` and XDG paths, and where applicable
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Codex uses a file-backed ChatGPT login
+separate from the Responses endpoint. Leave these profiles free of API keys,
+custom endpoints and plugins. Run untrusted workloads under a separate OS
+account or container. Environment isolation cannot block same-user file reads.
+
+A per-profile lock serializes login, checks and model calls to protect
+refreshes. Harness² checks login before the benchmark starts and again before
+each improver call. A passing status check cannot guarantee remote validity,
+quota or model access. If the CLI reports failure, Harness² stops that call
+without switching to an API key.
+
+Grok Build has no standalone login status command. Harness² starts its
+Agent Client Protocol (ACP) service, checks that it offers `cached_token`,
+then requires a successful `authenticate` response in the same session.
+Grok versions without that method fail the check. Use a declared
+`https://api.x.ai/v1` provider with `XAI_API_KEY` for API-key access instead.
+Codex checks for ChatGPT login and Claude checks for a Claude.ai account
+and rejects an expired login when the CLI reports its expiry. A CLI may
+discover a revoked session only during inference. Subscription calls without
+a reported price appear as zero cost in run summaries.
 
 ### Authentication alternatives
 

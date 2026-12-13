@@ -16,23 +16,9 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from . import config
-
-
-def _check_model(model: str, role: str) -> None:
-    name, _, model_id = model.partition("/")
-    if not name or not all(model_id.split("/")) or re.search(r"[\s\x00-\x1f{}]", model):
-        raise config.ConfigError(f"{role} requires provider/model with a nonempty model ID")
-    provider = config.chat_provider(model)
-    if not provider and name not in config.NATIVE_PROVIDERS:
-        raise config.ConfigError(
-            f"Unknown {role} provider {name}; declare it in HARNESS2_PROVIDERS"
-        )
-    if provider and provider.api_key_env and not config.env(provider.api_key_env, "").strip():
-        raise config.ConfigError(f"Set {provider.api_key_env} for {role} provider {name}")
 
 
 @dataclass(frozen=True)
@@ -55,7 +41,7 @@ def jobbench_judge() -> JudgeRoute:
             raise config.ConfigError("Set HARNESS2_JUDGE_API_KEY for HARNESS2_JUDGE_BASE_URL")
         return JudgeRoute(model, config.JB_JUDGE_API_BASE)
     if provider := config.chat_provider(model):
-        _check_model(model, "JobBench judge")
+        config.validate_model(model, "JobBench judge")
         return JudgeRoute(model.partition("/")[2], provider.base_url, provider)
     if "/" in model:
         raise config.ConfigError(
@@ -73,6 +59,15 @@ def jobbench_judge() -> JudgeRoute:
 def check_compatibility(bench: str, substrate: str, *, judge: bool = True) -> None:
     """Reject protocol mismatches even during setup, before any installers run."""
     config.providers()
+    if (
+        config.cli_provider(config.SOLVER_MODEL_OC)
+        or (judge and config.cli_provider(config.JUDGE_MODEL))
+        or (substrate == "cx" and config.cli_provider(config.SOLVER_MODEL_CX))
+    ):
+        raise config.ConfigError(
+            "Native CLI logins are for HARNESS2_IMPROVER_MODEL only. Choose an OpenCode or "
+            "Codex Responses solver and a supported benchmark judge."
+        )
     if bench == "wb" and (
         (config.SOLVER_MODEL_OC and not config.SOLVER_MODEL_OC.startswith("google-vertex/gemini"))
         or (
@@ -133,12 +128,7 @@ def validate_models(bench: str, substrate: str, *, judge: bool, judging_only: bo
                     "Unknown LAB judge; use Gemini, Claude, GPT, o-series or Mistral"
                 )
     if not judging_only:
-        config.require("HARNESS2_SOLVER_MODEL", needed_by="executor rollouts")
-        if substrate == "oc":
-            _check_model(config.SOLVER_MODEL_OC, "solver")
-            adc |= config.SOLVER_MODEL_OC.partition("/")[0] in config.VERTEX_PROVIDERS
-        _check_model(config.IMPROVER_MODEL, "improver")
-        adc |= config.IMPROVER_MODEL.partition("/")[0] in config.VERTEX_PROVIDERS
+        adc |= config.validate_models(substrate=substrate)
     if adc and not config.VERTEX_PROJECT:
         raise config.ConfigError("Set GOOGLE_CLOUD_PROJECT for Vertex AI")
     return adc

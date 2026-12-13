@@ -14,8 +14,8 @@
 
 """Improver sessions with file access in an isolated context workspace.
 
-OpenCode reads output/answer.md or the final message; the Claude CLI reads the
-final message. Prompts use stdin, and empty replies raise an error.
+OpenCode reads output/answer.md or the final message. Native CLI sessions use
+the final assistant message. Empty replies raise an error.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import config
+from .. import config, native
 from .spec import ChannelSpec
 
 SYSTEM_ARG_MAX = 120_000
@@ -93,6 +93,8 @@ class Proposer:
             raise ValueError("Set HARNESS2_IMPROVER_MODEL before starting model sessions")
 
     def env(self) -> dict[str, str]:
+        if provider := config.cli_provider(self.spec.model):
+            return native.environment(provider)
         if self.spec.kind == "claude_cli":
             e = config.scrub_env()
             e.update(
@@ -152,9 +154,12 @@ class Proposer:
                 if context_dir and Path(context_dir).is_dir():
                     shutil.copytree(context_dir, tmp / "context", dirs_exist_ok=True)
                 with _SEM if _SEM is not None else contextlib.nullcontext():
-                    text, cost, err = (
-                        self._claude_cli if self.spec.kind == "claude_cli" else self._opencode
-                    )(tmp, mission, system, wall)
+                    launch = {
+                        "claude_cli": self._claude_cli,
+                        "opencode": self._opencode,
+                        "native_cli": self._native_cli,
+                    }[self.spec.kind]
+                    text, cost, err = launch(tmp, mission, system, wall)
                 spent_usd += cost
                 if not text.strip():
                     last = err or "empty reply"
@@ -175,6 +180,9 @@ class Proposer:
                 self._write_audit(r, mission, system, cache_key)
                 self._calls.append(r)
                 return r
+            except config.ConfigError as exc:
+                last = str(exc)
+                break
             except subprocess.TimeoutExpired:
                 last = f"timeout after {wall}s"
             except Exception as exc:
@@ -187,7 +195,7 @@ class Proposer:
             text="",
             ok=False,
             wall_s=round(time.time() - t0, 1),
-            attempts=tries,
+            attempts=attempt,
             channel=self.spec.kind,
             error=last,
             cost_usd=spent_usd,
@@ -196,9 +204,16 @@ class Proposer:
         self._write_audit(r, mission, system, cache_key)
         raise ProposerError(
             f"[{label}] {self.spec.kind}/{self.spec.model}: {last}",
-            attempts=tries,
+            attempts=attempt,
             cost_usd=spent_usd,
         )
+
+    def _native_cli(
+        self, cwd: Path, mission: str, system: str, wall: int
+    ) -> tuple[str, float, str]:
+        prompt = f"{system}\n\n---\n\n{mission}" if system else mission
+        text, cost = native.infer(self.spec.model, cwd, prompt, wall)
+        return text, cost, ""
 
     def _claude_cli(
         self, cwd: Path, mission: str, system: str, wall: int
@@ -310,6 +325,10 @@ class Proposer:
         src = tmp / sub
         if not src.is_dir():
             return None
+        # An edited workspace must never cause the audit copy to follow a link
+        # to a login profile or another file outside the session.
+        if src.resolve() != tmp.resolve() / sub or any(p.is_symlink() for p in src.rglob("*")):
+            raise config.ConfigError("Refusing to harvest symbolic links from an improver session")
         dest = Path(self.audit_dir or tempfile.mkdtemp(prefix="harness2-harvest-"))
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", label)
         if cache_key:

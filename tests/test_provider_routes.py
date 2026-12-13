@@ -20,14 +20,14 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from harness2 import config, preflight, routes
 from harness2.benchmarks.jobbench import JobBenchAdapter
-from harness2.cli import run_sweep
+from harness2.cli import check, judge, run_sweep, setup
 
 HOSTED = {"base_url": "https://example.invalid/api/v1", "api_key_env": "PRIVATE_ROUTE"}
 LOCAL = {"base_url": "http://127.0.0.1:11434/v1", "api_key_env": None}
@@ -78,6 +78,15 @@ class ProviderRoutes(unittest.TestCase):
                 os.environ["HARNESS2_PROVIDERS"] = json.dumps({name: LOCAL})
                 config.providers()
 
+    def test_substrate_environment_can_have_its_own_registry(self):
+        incoming = {
+            "HARNESS2_PROVIDERS": json.dumps({"new": dict(HOSTED, api_key_env="SECOND")}),
+            "SECOND": "stub-value",
+            "PRIVATE_ROUTE": "stub-value",
+            "PATH": "/bin",
+        }
+        self.assertEqual(config.scrub_env(incoming), {"PATH": "/bin"})
+
     def test_registry_validation_does_not_echo_values(self):
         for entry in [
             {"base_url": "https://example.invalid"},
@@ -114,6 +123,29 @@ class ProviderRoutes(unittest.TestCase):
             adapter.tasks.assert_not_called()
             adapter.preflight.assert_not_called()
         self.assertRegex(" ".join(errors), message)
+
+    def test_native_only_rejection_across_commands(self):
+        for command, args in (
+            (check.main, ["--bench", "lab"]),
+            (run_sweep.main, ["--bench", "lab"]),
+            (judge.main, ["--bench", "lab"]),
+            (setup.main, ["lab"]),
+        ):
+            output = io.StringIO()
+            with (
+                self.subTest(command=command.__module__),
+                patch("subprocess.Popen") as launch,
+                redirect_stdout(output),
+                redirect_stderr(output),
+            ):
+                try:
+                    code = command(args)
+                except SystemExit as exc:
+                    code = exc.code
+                self.assertEqual(code, 1)
+                self.assertIn("LAB judge", output.getvalue())
+                self.assertNotIn("stub-hosted", output.getvalue())
+                launch.assert_not_called()
 
     def test_reject_protocol_mismatches_before_probes(self):
         self.check_failure("lab", "oc", "LAB judge.*Gemini")

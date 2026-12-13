@@ -152,7 +152,7 @@ class ProviderLauncherBase(unittest.TestCase):
         providers = cfg.get("provider")
         self.assertIsInstance(providers, dict)
         self.assertEqual(len(providers), 1, f"expected one custom provider, got {providers}")
-        (name, block), = providers.items()
+        ((name, block),) = providers.items()
         self.assertEqual(block.get("npm"), "@ai-sdk/openai-compatible")
         self.assertEqual((block.get("options") or {}).get("baseURL"), base_url)
         model_id = model.split("/", 1)[1]

@@ -20,7 +20,7 @@ import json
 import shutil
 import subprocess
 
-from . import config, routes
+from . import config, native, routes
 from .install import PATCHES, missing_runners
 from .substrate.opencode import OpencodeSubstrate
 
@@ -29,7 +29,9 @@ def check(adapter, *, judge=False) -> list[str]:
     bench = adapter.spec.name.split("-", 1)[0]
     try:
         adc = routes.validate_models(bench, adapter.substrate.name, judge=judge)
-    except config.ConfigError as exc:
+        if provider := config.cli_provider(config.IMPROVER_MODEL):
+            native.check(provider)
+    except (config.ConfigError, OSError) as exc:
         return [str(exc)]
     missing = missing_runners()
     if missing:

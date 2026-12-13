@@ -100,14 +100,16 @@ models:
 
 ```bash
 cp .env.example .env
-# Edit .env with your Vertex AI project and model IDs.
+# Edit .env with your models and credentials. For Vertex AI only, run
 gcloud auth application-default login
 ```
 
-See the [setup guide](docs/SETUP.md) for model settings, authentication
-alternatives, and the [Codex executor](docs/SETUP.md#codex-executor). To use
-OpenRouter, a local server, or another OpenAI-compatible Chat Completions
-endpoint, see [third-party models](docs/SETUP.md#third-party-models).
+See the [setup guide](docs/SETUP.md) for model settings, the
+[auth and route matrix](docs/SETUP.md#supported-auth-and-route-matrix),
+authentication alternatives, and the [Codex executor](docs/SETUP.md#codex-executor).
+To use OpenRouter, a local server, or another OpenAI-compatible Chat Completions
+endpoint, see [third-party models](docs/SETUP.md#third-party-models). The improver can also use a
+[Claude Code, Codex or Grok Build login](docs/SETUP.md#native-cli-oauth-improver-only).
 
 ## Run a benchmark
 

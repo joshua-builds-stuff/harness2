@@ -142,7 +142,6 @@ def _main(args: argparse.Namespace) -> int:
     from ..preflight import require_ready
 
     require_ready(adapter, judge=True)
-    _stream_for(adapter, args)
 
     runs_root = C.runs_root_for(adapter)
     library_root = C.library_root_for(adapter, args.k, seed=args.seed)
