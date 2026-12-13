@@ -33,7 +33,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import config
+from .. import config, routes
 from ..core import runmark as RM
 from ..core import tree as HT
 from ..core.spec import BenchPrompts, BenchSpec, resolve_channel_model
@@ -797,14 +797,14 @@ class JobBenchAdapter:
         render_dir = Path(tempfile.mkdtemp(prefix=f"hrender_{label}_"))
         render_opencode_tree(install.staging_dir, render_dir, _render_ctx(self.domain_of(task_id)))
         env = {
-            **config.scrub_env(keep=config.provider_keys(config.SOLVER_MODEL_OC)),
+            **config.opencode_env(config.SOLVER_MODEL_OC),
             "TASK_IDS": task_id,
             "LABEL": label,
             "HARNESS_RENDER_DIR": str(render_dir),
             "AGENT_NAME": "",
             "TASKS_BASE_DIR": str(self.store),
             "OPENCODE_DIR": str(config.OPENCODE_DIR),
-            "MODEL_ID": config.SOLVER_MODEL_OC,
+            "MODEL_ID": config.opencode_model(config.SOLVER_MODEL_OC),
             "TIMEOUT_PER_TASK": str(t),
             "MAX_RETRIES": "2",
             "MAX_CONCURRENT": "1",
@@ -993,6 +993,7 @@ class JobBenchAdapter:
         try:
             r = subprocess.run(
                 [str(py), "-c", "import pandas, openpyxl, docx"],
+                env=config.scrub_env(),
                 capture_output=True,
                 text=True,
                 timeout=300,
@@ -1007,7 +1008,7 @@ class JobBenchAdapter:
                 f"python-docx): {r.stderr.strip()[-300:]} -- {remedy}. Without them the judge "
                 f"grades '[ERROR: ... not available]' text as a real zero."
             )
-        if not config.JB_JUDGE_API_BASE:
+        if not config.JB_JUDGE_API_BASE and not config.chat_provider(config.JUDGE_MODEL):
             print(
                 "  [jb] WARNING: HARNESS2_JUDGE_BASE_URL is empty; rollouts will run "
                 "but judging refuses until it is set (see .env.example)",
@@ -1093,19 +1094,24 @@ class JobBenchAdapter:
                 flush=True,
             )
             return False
-        api_base = config.JB_JUDGE_API_BASE
-        try:
-            token = (
-                config.JB_JUDGE_API_KEY
-                or subprocess.run(
+        route = routes.jobbench_judge()
+        token = config.JB_JUDGE_API_KEY
+        if route.provider:
+            # The pinned SDK requires a nonempty api_key even on a local server.
+            key = route.provider.api_key_env
+            token = config.require(key, needed_by="JobBench judge") if key else "no-key"
+        elif route.uses_adc:
+            try:
+                token = subprocess.run(
                     ["gcloud", "auth", "application-default", "print-access-token"],
+                    env=config.scrub_env(),
                     capture_output=True,
                     text=True,
                     timeout=60,
+                    check=True,
                 ).stdout.strip()
-            )
-        except (subprocess.SubprocessError, OSError):
-            token = ""
+            except (subprocess.SubprocessError, OSError):
+                token = ""
         if not token:
             print(
                 "  [jb] no Vertex access token (gcloud auth print-access-token); judge not run",
@@ -1124,9 +1130,9 @@ class JobBenchAdapter:
             "--details-file",
             str(own),
             "--judge-model",
-            config.JB_JUDGE_MODEL,
+            route.model,
             "--api-base",
-            api_base,
+            route.base_url,
             "--max-workers",
             "8",
             "--max-retries",
@@ -1139,16 +1145,22 @@ class JobBenchAdapter:
         env = {
             **config.scrub_env(),
             "JUDGE_API_KEY": token,
-            "JUDGE_REASONING_EFFORT": config.JB_JUDGE_REASONING_EFFORT,
+            "JUDGE_REASONING_EFFORT": "default"
+            if route.provider
+            else config.JB_JUDGE_REASONING_EFFORT,
             "VERTEXAI_LOCATION": config.VERTEX_REGION,
         }
         try:
+            env.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
             r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1800)
         except (subprocess.SubprocessError, OSError) as exc:
             print(f"  [jb] judge subprocess failed for {label}: {exc}", flush=True)
             return False
         if r.returncode != 0:
-            print(f"  [jb] judge exited {r.returncode} for {label}: {r.stderr[-300:]}", flush=True)
+            print(
+                f"  [jb] judge exited {r.returncode} for {label}: {r.stderr.replace(token, '[redacted]')[-300:]}",
+                flush=True,
+            )
             return False
         return True
 

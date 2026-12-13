@@ -314,6 +314,8 @@ def _render_binaries(
 
 
 def _bridge(payload: dict) -> dict:
+    from .. import config
+
     bridge_py = _bridge_interpreter()
     if not bridge_py or not Path(bridge_py).is_file():
         raise RenderBackendError(
@@ -327,6 +329,7 @@ def _bridge(payload: dict) -> dict:
     p = subprocess.run(
         [bridge_py, os.path.abspath(__file__), "--bridge"],
         input=json.dumps(payload),
+        env=config.scrub_env(),
         capture_output=True,
         text=True,
         timeout=1800,

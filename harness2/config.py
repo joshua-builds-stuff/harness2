@@ -16,10 +16,15 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PKG = Path(__file__).resolve().parent
 ROOT = PKG.parent if (PKG.parent / "pyproject.toml").is_file() else Path.cwd()
@@ -179,19 +184,43 @@ TRANSPORT_ATTEMPTS = 2
 PROPOSER_CONCURRENCY = 2
 
 
-def validate_models(*, judge: bool = False) -> None:
-    require("HARNESS2_SOLVER_MODEL", needed_by="executor rollouts")
-    if "/" not in SOLVER_MODEL_OC or "/" not in IMPROVER_MODEL:
-        raise ConfigError("Executor and improver models must use OpenCode's provider/model syntax")
-    if any(m.startswith("google-vertex") for m in (SOLVER_MODEL_OC, IMPROVER_MODEL)):
-        if not VERTEX_PROJECT:
-            raise ConfigError("Set GOOGLE_CLOUD_PROJECT for Vertex AI")
-    if judge:
-        require("HARNESS2_JUDGE_MODEL", needed_by="benchmark judging")
-
-
-SCRUB_ENV = frozenset(
+# These are owned exclusively by the official CLIs. No endpoint may use them as keys.
+CLI_AUTH_ENV = frozenset(
     {
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE",
+        "CLAUDE_CODE_OAUTH_TOKEN_FD",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "CODEX_AUTH_JSON",
+        "CODEX_ACCESS_TOKEN",
+        "CHATGPT_ACCESS_TOKEN",
+        "OPENAI_ACCESS_TOKEN",
+        "GROK_HOME",
+        "GROK_ACCESS_TOKEN",
+        "GROK_REFRESH_TOKEN",
+        "XAI_ACCESS_TOKEN",
+        "XAI_REFRESH_TOKEN",
+        "HARNESS2_AUTH_DIR",
+    }
+)
+CLI_PROVIDERS = {"claude-cli", "codex-cli", "grok-cli"}
+
+
+def cli_provider(model: str) -> str | None:
+    name, _, _ = model.partition("/")
+    return name.removesuffix("-cli") if name in CLI_PROVIDERS else None
+
+
+SCRUB_ENV = CLI_AUTH_ENV | frozenset(
+    {
+        "HARNESS2_PROVIDERS",
+        "HARNESS2_OPENCODE_KEY_ENV",
+        "OPENCODE_AUTH_CONTENT",
+        "JUDGE_API_KEY",
+        "VERTEX_PROXY_KEY",
         "HARNESS2_JUDGE_API_KEY",
         "HARNESS2_BRIDGE_KEY",
         "HARNESS2_CODEX_API_KEY",
@@ -222,7 +251,12 @@ def scrub_env(
 ) -> dict[str, str]:
     """Return a copy of `base_env` (default `os.environ`) with runner and host secrets removed."""
     src = os.environ if base_env is None else base_env
-    drop = SCRUB_ENV - set(keep)
+    # Key names are user-defined, including for providers unused by this run.
+    dynamic = {p.api_key_env for p in providers().values() if p.api_key_env}
+    if base_env is not None and (raw := src.get("HARNESS2_PROVIDERS")):
+        dynamic.update(p.api_key_env for p in _parse_providers(raw).values() if p.api_key_env)
+    dynamic.update(k for k in src if k.endswith(("_KEY", "_TOKEN", "_SECRET")))
+    drop = (SCRUB_ENV | dynamic) - set(keep)
     return {k: v for k, v in src.items() if k not in drop}
 
 
@@ -232,6 +266,13 @@ def scrub_env(
 _PROVIDER_KEYS = {
     "openai": ("OPENAI_API_KEY",),
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"),
+    "mistral": ("MISTRAL_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "xai": ("XAI_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "azure": ("AZURE_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "togetherai": ("TOGETHER_API_KEY",),
     "google": ("GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"),
     "amazon-bedrock": (
         "AWS_ACCESS_KEY_ID",
@@ -242,6 +283,181 @@ _PROVIDER_KEYS = {
 }
 
 
+VERTEX_PROVIDERS = {"google-vertex", "google-vertex-anthropic"}
+NATIVE_PROVIDERS = _PROVIDER_KEYS.keys() | VERTEX_PROVIDERS
+
+
+@dataclass(frozen=True)
+class ChatProvider:
+    """A Chat Completions endpoint. Never retain credential values in the registry."""
+
+    base_url: str
+    api_key_env: str | None
+
+
+def validate_url(value: str, setting: str) -> None:
+    """Only a base URL is safe to pass on argv or record in a run identity."""
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme in ("http", "https")
+            and url.hostname
+            and url.port != 0
+            and not url.netloc.endswith(":")
+            and url.username is None
+            and not re.search(r"[\s\x00-\x1f\\?#{}]", value)
+        ):
+            return
+    except ValueError:
+        pass
+    raise ConfigError(f"{setting} needs an HTTP(S) base URL without credentials, query or fragment")
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(pairs) != len(result):
+        raise ConfigError("Duplicate name or field in HARNESS2_PROVIDERS")
+    return result
+
+
+def providers() -> dict[str, ChatProvider]:
+    """Load the entire registry before resolving any role, even a native one."""
+    return _parse_providers(env("HARNESS2_PROVIDERS", "{}")).copy()
+
+
+@lru_cache(maxsize=1)
+def _parse_providers(raw: str) -> dict[str, ChatProvider]:
+    try:
+        data = json.loads(raw, object_pairs_hook=_unique_fields)
+    except ValueError:
+        raise ConfigError("HARNESS2_PROVIDERS must be a JSON object; see docs/SETUP.md") from None
+    if not isinstance(data, dict):
+        raise ConfigError("HARNESS2_PROVIDERS must be a JSON object")
+    result = {}
+    for name, entry in data.items():
+        if not re.fullmatch("[a-z][a-z0-9-]*", name):
+            raise ConfigError("Use lowercase provider names matching [a-z][a-z0-9-]*")
+        if (
+            name in NATIVE_PROVIDERS
+            or name in CLI_PROVIDERS
+            or name == "vertex"
+            or name.startswith(("google-vertex", "gemini", "claude"))
+        ):
+            raise ConfigError(f"HARNESS2_PROVIDERS: {name} is a reserved native provider")
+        if not isinstance(entry, dict) or entry.keys() != {"base_url", "api_key_env"}:
+            raise ConfigError(
+                f"Provider {name} requires exactly base_url and api_key_env (Chat Completions)"
+            )
+        url, key = entry["base_url"], entry["api_key_env"]
+        if not isinstance(url, str):
+            raise ConfigError(f"Provider {name} needs a base_url string")
+        validate_url(url, f"Provider {name} base_url")
+        if url.rstrip("/").endswith(("/responses", "/chat/completions")):
+            raise ConfigError(
+                f"Provider {name} needs a Chat Completions base_url, not a method URL"
+            )
+        if key is not None and (
+            not isinstance(key, str)
+            or not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", key)
+            or key in CLI_AUTH_ENV
+            or key.endswith(("_OAUTH_TOKEN", "_REFRESH_TOKEN", "_ACCESS_TOKEN"))
+            or key
+            in {
+                "PATH",
+                "HOME",
+                "LANG",
+                "LC_ALL",
+                "TERM",
+                "HARNESS2_PROVIDERS",
+                "HARNESS2_OPENCODE_KEY_ENV",
+                "OPENCODE_CONFIG_CONTENT",
+            }
+        ):
+            raise ConfigError(f"Provider {name} api_key_env must be a variable name or null")
+        result[name] = ChatProvider(url.rstrip("/"), key)
+    return result
+
+
+def chat_provider(model: str) -> ChatProvider | None:
+    name, sep, _ = model.partition("/")
+    return providers().get(name) if sep else None
+
+
+def validate_model(model: str, role: str) -> None:
+    name, _, model_id = model.partition("/")
+    if not name or not all(model_id.split("/")) or re.search(r"[\s\x00-\x1f{}]", model):
+        raise ConfigError(f"{role} requires provider/model with a nonempty model ID")
+    provider = chat_provider(model)
+    if cli_provider(model):
+        if (
+            role != "improver"
+            or model_id.startswith("-")
+            or (name == "codex-cli" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model_id))
+        ):
+            raise ConfigError(
+                "Select a native CLI only in HARNESS2_IMPROVER_MODEL with a valid model ID"
+            )
+        return
+    if not provider and name not in NATIVE_PROVIDERS:
+        raise ConfigError(f"Unknown {role} provider {name}; declare it in HARNESS2_PROVIDERS")
+    if provider and provider.api_key_env and not env(provider.api_key_env, "").strip():
+        raise ConfigError(f"Set {provider.api_key_env} for {role} provider {name}")
+
+
+def validate_models(*, judge: bool = False, substrate: str = "oc") -> bool:
+    """Check shared model settings. Benchmark-specific judge routing lives in routes.py."""
+    require("HARNESS2_SOLVER_MODEL", needed_by="executor rollouts")
+    if judge:
+        require("HARNESS2_JUDGE_MODEL", needed_by="benchmark judging")
+    models = {}
+    if substrate == "oc":
+        models["solver"] = SOLVER_MODEL_OC
+    models["improver"] = IMPROVER_MODEL
+    for role, model in models.items():
+        validate_model(model, role)
+    adc = any(model.partition("/")[0] in VERTEX_PROVIDERS for model in models.values())
+    if adc and not VERTEX_PROJECT:
+        raise ConfigError("Set GOOGLE_CLOUD_PROJECT for Vertex AI")
+    return adc
+
+
 def provider_keys(model: str) -> tuple[str, ...]:
-    """The scrubbed credentials an OpenCode `provider/model` needs; () for Vertex and the rest."""
-    return _PROVIDER_KEYS.get(model.split("/", 1)[0], ())
+    """The scrubbed credentials an OpenCode provider/model needs."""
+    if provider := chat_provider(model):
+        return (provider.api_key_env,) if provider.api_key_env else ()
+    return _PROVIDER_KEYS.get(model.partition("/")[0], ())
+
+
+def opencode_model(model: str) -> str:
+    # Keep aliases separate from OpenCode's own models.dev entries and SDK loaders.
+    return "harness2-" + model if chat_provider(model) else model
+
+
+def opencode_env(model: str, base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Configure just this invocation, leaving the workspace and global config alone."""
+    child = scrub_env(base_env, keep=provider_keys(model))
+    provider = chat_provider(model)
+    if provider or model.partition("/")[0] in _PROVIDER_KEYS:
+        child.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+    if not provider:
+        return child
+    name, _, model_id = opencode_model(model).partition("/")
+    if provider.api_key_env and not child.get(provider.api_key_env, "").strip():
+        raise ConfigError(f"Set {provider.api_key_env} for {model.partition('/')[0]}")
+    if provider.api_key_env:
+        child["HARNESS2_OPENCODE_KEY_ENV"] = provider.api_key_env
+    child.pop("VARIANT", None)
+    child["OPENCODE_CONFIG_CONTENT"] = json.dumps(
+        {
+            "enabled_providers": [name],
+            "provider": {
+                name: {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "env": list(provider_keys(model)),
+                    "options": {"baseURL": provider.base_url},
+                    "models": {model_id: {"name": model_id, "tool_call": True}},
+                }
+            },
+        }
+    )
+    return child

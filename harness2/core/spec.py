@@ -30,7 +30,7 @@ from .tree import SurfaceSpec
 
 ModelId = str
 
-CHANNELS = ("claude_cli", "opencode")
+CHANNELS = ("claude_cli", "opencode", "native_cli")
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,8 @@ class ChannelSpec:
     def __post_init__(self) -> None:
         if self.kind not in CHANNELS:
             raise ValueError(f"unknown channel {self.kind!r}; expected one of {CHANNELS}")
+        if bool(config.cli_provider(self.model)) != (self.kind == "native_cli"):
+            raise ValueError("Choose native_cli only for claude-cli, codex-cli or grok-cli models")
 
 
 def resolve_channel_model(
@@ -69,6 +71,8 @@ def resolve_channel_model(
         raise ValueError(f"unknown channel {kind!r}; expected one of {CHANNELS}")
     if model is None:
         model = config.PROPOSER_MODEL_BY_CHANNEL[kind]
+    if use_default and config.cli_provider(model):
+        kind = "native_cli"
     if not model.strip():
         if use_default:
             return ChannelSpec(kind, "", effort=effort, steps=steps, timeout=timeout)

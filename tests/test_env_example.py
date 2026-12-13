@@ -91,3 +91,39 @@ class EnvExampleTests(unittest.TestCase):
         self.assertEqual(
             self.configuration(GOOGLE_CLOUD_LOCATION="from-shell")["region"], "from-shell"
         )
+
+    def test_documented_registry_and_shell_override(self):
+        example = (ROOT / ".env.example").read_text()
+        declaration = next(
+            line.removeprefix("# ")
+            for line in example.splitlines()
+            if line.startswith("# HARNESS2_PROVIDERS=")
+        )
+        (self.root / ".env").write_text(
+            declaration + "\nHARNESS2_SOLVER_MODEL=local/qwen3:8b\n"
+            "HARNESS2_JUDGE_MODEL=local/qwen3:8b\n"
+        )
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+from harness2 import config
+assert config.validate_models(judge=True) is False
+assert config.IMPROVER_MODEL == "router/anthropic/org/model"
+assert config.provider_keys(config.IMPROVER_MODEL) == ("OPENROUTER_API_KEY",)
+assert not config.provider_keys(config.JUDGE_MODEL)
+assert "OPENROUTER_API_KEY" not in config.opencode_env(config.JUDGE_MODEL)
+""",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env={
+                "HARNESS2_SOLVER_MODEL": "router/anthropic/org/model",
+                "OPENROUTER_API_KEY": "stub-only",
+                "PATH": os.defpath,
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -20,12 +20,19 @@ import json
 import shutil
 import subprocess
 
-from . import config
+from . import config, native, routes
 from .install import PATCHES, missing_runners
 from .substrate.opencode import OpencodeSubstrate
 
 
 def check(adapter, *, judge=False) -> list[str]:
+    bench = adapter.spec.name.split("-", 1)[0]
+    try:
+        adc = routes.validate_models(bench, adapter.substrate.name, judge=judge)
+        if provider := config.cli_provider(config.IMPROVER_MODEL):
+            native.check(provider)
+    except (config.ConfigError, OSError) as exc:
+        return [str(exc)]
     missing = missing_runners()
     if missing:
         return [missing]
@@ -34,7 +41,12 @@ def check(adapter, *, judge=False) -> list[str]:
     def probe(label, cmd, *, cwd=None, remedy="run harness2-setup for this benchmark"):
         try:
             r = subprocess.run(
-                [str(c) for c in cmd], cwd=cwd, capture_output=True, text=True, timeout=45
+                [str(c) for c in cmd],
+                cwd=cwd,
+                env=config.scrub_env(),
+                capture_output=True,
+                text=True,
+                timeout=45,
             )
             if r.returncode:
                 errors.append(f"{label} failed; {remedy}")
@@ -44,7 +56,6 @@ def check(adapter, *, judge=False) -> list[str]:
             return False
 
     for validate in (
-        lambda: config.validate_models(judge=judge),
         adapter.tasks,
         OpencodeSubstrate().preflight,
         adapter.preflight,
@@ -54,7 +65,6 @@ def check(adapter, *, judge=False) -> list[str]:
         except (OSError, RuntimeError, ValueError) as exc:
             errors.append(str(exc))
 
-    bench = adapter.spec.name.split("-", 1)[0]
     name = {"jb": "job-bench-eval", "lab": "harvey-labs", "wb": "workbuddy-bench"}[bench]
     repo = config.DEPENDENCIES / name
     for dependency in (name, "opencode"):
@@ -62,7 +72,9 @@ def check(adapter, *, judge=False) -> list[str]:
         if (target / ".git").exists():
             try:
                 head = subprocess.check_output(
-                    ["git", "-C", str(target), "rev-parse", "HEAD"], text=True
+                    ["git", "-C", str(target), "rev-parse", "HEAD"],
+                    text=True,
+                    env=config.scrub_env(),
                 ).strip()
                 if head != config.DEPENDENCY_PINS[dependency]:
                     errors.append(f"{dependency}: checkout differs from the supported pin")
@@ -76,9 +88,7 @@ def check(adapter, *, judge=False) -> list[str]:
     if not (config.OPENCODE_DIR / "node_modules").is_dir():
         errors.append(f"OpenCode dependencies missing; run harness2-setup {bench}")
 
-    if any(
-        m.startswith("google-vertex") for m in (config.SOLVER_MODEL_OC, config.IMPROVER_MODEL)
-    ) or (judge and (bench == "wb" or config.JUDGE_MODEL.startswith(("claude", "gemini")))):
+    if adc:
         probe(
             "Google Application Default Credentials",
             ["gcloud", "auth", "application-default", "print-access-token"],
@@ -101,18 +111,6 @@ def check(adapter, *, judge=False) -> list[str]:
                 "import pandas, openpyxl, docx, mammoth, pdfplumber, pptx, openai",
             ],
         )
-        if not config.JB_JUDGE_API_BASE:
-            errors.append(
-                "Set GOOGLE_CLOUD_PROJECT or HARNESS2_JUDGE_BASE_URL for JobBench judging"
-            )
-        if (
-            config.JUDGE_MODEL
-            and not config.JB_JUDGE_API_KEY
-            and not config.JUDGE_MODEL.startswith("gemini")
-        ):
-            errors.append(
-                "A non-Gemini JobBench judge requires HARNESS2_JUDGE_BASE_URL and HARNESS2_JUDGE_API_KEY"
-            )
     elif bench == "wb":
         probe("Docker daemon", ["docker", "info", "--format", "{{.ServerVersion}}"])
         if adapter.spec.name == "wb-office":

@@ -95,7 +95,7 @@ def main(argv=None):
     print("\n".join(f"{name}={value}" for name, value in settings.items()), flush=True)
 
     env = {
-        **os.environ,
+        **config.scrub_env(),
         "HARNESS2_BRIDGE_KEY": endpoint["key"],
         "GOOGLE_CLOUD_PROJECT": config.VERTEX_PROJECT,
         "GOOGLE_CLOUD_LOCATION": config.VERTEX_REGION,

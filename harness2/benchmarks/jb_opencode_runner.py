@@ -27,6 +27,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+if __package__:
+    from ._safe_streams import filtered_streams
+else:  # Invoked directly by JobBenchAdapter.
+    from _safe_streams import filtered_streams
+
 JOBBENCH = Path(__file__).resolve().parents[1]
 TEMP_BASE = Path("/tmp/hevo_ws")
 TRAJ_DIR_NAME = "model_traj"
@@ -219,7 +224,11 @@ def _attempt(
     title = f"{task_name} | {cfg.label} | a{attempt}"
     handle, raw = tempfile.mkstemp(prefix=f".{task_name}_a{attempt}.stdout.", dir=traj_file.parent)
     os.close(handle)
-    with open(raw, "w", encoding="utf-8") as out, log_file.open("a", encoding="utf-8") as err:
+    with (
+        open(raw, "w", encoding="utf-8") as stream,
+        log_file.open("a", encoding="utf-8") as log,
+        filtered_streams(stream, log, os.environ) as (out, err),
+    ):
         code = subprocess.run(
             _command(cfg, workspace, prompt, title),
             cwd=cfg.opencode_dir,

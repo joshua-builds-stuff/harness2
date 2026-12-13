@@ -1,12 +1,23 @@
 # Benchmark guides
 
+**TL;DR** Choose one benchmark and use the same settings for refinement, judging, and reporting.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
+> Latest change: Show a single-domain LAB run and explain the verification scope.
+<!-- /wtfm:revision -->
+
 Complete the [installation and credentials](SETUP.md) first. Each
 benchmark installs separately; install the ones you intend to run. Every command
 below takes `--substrate cx` to use the
 [Codex executor](SETUP.md#codex-executor) instead of OpenCode. Choose the
 recursion mode with `--mode parallel` or `--mode sequential` and the task-level
 recursion budget with `--k`. Keep both identical across the run, judge, and
-report commands.
+report commands. For OpenAI-compatible executor, improver, and judge models, see
+[third-party models](SETUP.md#third-party-models); support varies by benchmark.
+
+The commands below are model-backed examples. The offline checks used
+stubs and a setup preview. They did not download datasets or run benchmarks.
 
 ## LAB
 
@@ -18,7 +29,7 @@ the improver. Needs Pandoc and Poppler.
 ```bash
 harness2-setup lab
 harness2-check --bench lab
-harness2 --bench lab --k 1 --mode parallel
+harness2 --bench lab --k 1 --mode parallel --only-domains antitrust-competition --max-tasks 1
 harness2-judge --bench lab --k 1 --mode parallel
 harness2-report --bench lab --k 1 --mode parallel
 ```
@@ -35,8 +46,9 @@ The judge reads outputs only after selection. Reports use Partial (fraction of
 criteria passed) and All-pass (all criteria passed). A failed judge remains
 unscored and writes its output to `judge.log` in the run directory; a Vertex
 `429 RESOURCE_EXHAUSTED` there means quota, so rerun `harness2-judge` later.
-Changing the judge model changes the measurement. Outputs are under
-`runs/lab/`.
+Changing the judge model changes the measurement. The judge does not accept
+`HARNESS2_PROVIDERS` aliases; the executor and improver may use them. Outputs
+are under `runs/lab/`.
 
 ## JobBench
 
@@ -62,10 +74,15 @@ document extraction dependencies and a judge patch that handles reasoning effort
 and empty completions. Rubrics stay outside the improver's evidence.
 
 With a Gemini `HARNESS2_JUDGE_MODEL`, the judge uses the project's Vertex
-OpenAI-compatible endpoint and Application Default Credentials. For a separate
-judge provider, set `HARNESS2_JUDGE_BASE_URL`, `HARNESS2_JUDGE_API_KEY`, and the
-model ID that endpoint accepts. The reported score uses the upstream rubric
-weights; unscored tasks are reported separately. Results are under `runs/jb/`.
+OpenAI-compatible endpoint and Application Default Credentials. With an
+`<alias>/<model>` judge, it uses that
+[`HARNESS2_PROVIDERS`](SETUP.md#third-party-models) endpoint and key. For a
+separate judge provider, set `HARNESS2_JUDGE_BASE_URL`,
+`HARNESS2_JUDGE_API_KEY`, and the model ID that endpoint accepts; this override
+takes precedence, and the model ID is sent unchanged. If the executor,
+improver, and judge all use custom providers, no Google project or credentials
+are needed. The reported score uses the upstream rubric weights; unscored tasks
+are reported separately. Results are under `runs/jb/`.
 
 Note: JobBench data, including `RUBRICS.json`, is public on Hugging Face, so an
 executor with web access may retrieve it. Block those hosts during runs as
@@ -106,7 +123,8 @@ no model YAML or account-specific proxy configuration needs to be copied from
 another checkout. Setup refuses to run unless `HARNESS2_SOLVER_MODEL` is a
 `google-vertex/gemini...` ID and `HARNESS2_JUDGE_MODEL` a bare `gemini...` one,
 with `GOOGLE_CLOUD_PROJECT` set; `--dry-run` reports the requirement and still
-prints the rest of the plan. The benchmark's job-local proxy refreshes ADC tokens
+prints the rest of the plan. `HARNESS2_PROVIDERS` aliases are accepted only for
+the improver. The benchmark's job-local proxy refreshes ADC tokens
 and preserves Gemini tool-call thought signatures.
 
 Setup patches the upstream fetch script to download with `curl` (then `wget`,

@@ -14,8 +14,8 @@
 
 """Improver sessions with file access in an isolated context workspace.
 
-OpenCode reads output/answer.md or the final message; the Claude CLI reads the
-final message. Prompts use stdin, and empty replies raise an error.
+OpenCode reads output/answer.md or the final message. Native CLI sessions use
+the final assistant message. Empty replies raise an error.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import hashlib
 import json
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -32,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import config
+from .. import config, native
 from .spec import ChannelSpec
 
 SYSTEM_ARG_MAX = 120_000
@@ -40,6 +41,15 @@ SYSTEM_ARG_MAX = 120_000
 
 MAX_CONCURRENCY = int(config.PROPOSER_CONCURRENCY)
 _SEM = threading.BoundedSemaphore(MAX_CONCURRENCY) if MAX_CONCURRENCY > 0 else None
+
+
+def _check_output(path: Path, root: Path) -> None:
+    """Reject redirections to files outside a session before reading or archiving."""
+    if path.resolve() != root.resolve() / path.relative_to(root):
+        raise config.ConfigError("Refusing to read a linked improver output")
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+        raise config.ConfigError("Refusing linked or special files in improver output")
 
 
 def _obj(d: dict, key: str) -> dict:
@@ -93,9 +103,10 @@ class Proposer:
             raise ValueError("Set HARNESS2_IMPROVER_MODEL before starting model sessions")
 
     def env(self) -> dict[str, str]:
-        keep = () if self.spec.kind == "claude_cli" else config.provider_keys(self.spec.model)
-        e = config.scrub_env(keep=keep)
+        if provider := config.cli_provider(self.spec.model):
+            return native.environment(provider)
         if self.spec.kind == "claude_cli":
+            e = config.scrub_env()
             e.update(
                 {
                     "CLAUDE_CODE_USE_VERTEX": "1",
@@ -105,6 +116,9 @@ class Proposer:
                 }
             )
         else:
+            e = config.opencode_env(self.spec.model)
+            if config.chat_provider(self.spec.model):
+                return e
             e.update(
                 {
                     "GOOGLE_VERTEX_PROJECT": self.project,
@@ -150,9 +164,12 @@ class Proposer:
                 if context_dir and Path(context_dir).is_dir():
                     shutil.copytree(context_dir, tmp / "context", dirs_exist_ok=True)
                 with _SEM if _SEM is not None else contextlib.nullcontext():
-                    text, cost, err = (
-                        self._claude_cli if self.spec.kind == "claude_cli" else self._opencode
-                    )(tmp, mission, system, wall)
+                    launch = {
+                        "claude_cli": self._claude_cli,
+                        "opencode": self._opencode,
+                        "native_cli": self._native_cli,
+                    }[self.spec.kind]
+                    text, cost, err = launch(tmp, mission, system, wall)
                 spent_usd += cost
                 if not text.strip():
                     last = err or "empty reply"
@@ -173,6 +190,9 @@ class Proposer:
                 self._write_audit(r, mission, system, cache_key)
                 self._calls.append(r)
                 return r
+            except config.ConfigError as exc:
+                last = str(exc)
+                break
             except subprocess.TimeoutExpired:
                 last = f"timeout after {wall}s"
             except Exception as exc:
@@ -185,7 +205,7 @@ class Proposer:
             text="",
             ok=False,
             wall_s=round(time.time() - t0, 1),
-            attempts=tries,
+            attempts=attempt,
             channel=self.spec.kind,
             error=last,
             cost_usd=spent_usd,
@@ -194,9 +214,16 @@ class Proposer:
         self._write_audit(r, mission, system, cache_key)
         raise ProposerError(
             f"[{label}] {self.spec.kind}/{self.spec.model}: {last}",
-            attempts=tries,
+            attempts=attempt,
             cost_usd=spent_usd,
         )
+
+    def _native_cli(
+        self, cwd: Path, mission: str, system: str, wall: int
+    ) -> tuple[str, float, str]:
+        prompt = f"{system}\n\n---\n\n{mission}" if system else mission
+        text, cost = native.infer(self.spec.model, cwd, prompt, wall)
+        return text, cost, ""
 
     def _claude_cli(
         self, cwd: Path, mission: str, system: str, wall: int
@@ -276,11 +303,11 @@ class Proposer:
             "--dir",
             str(cwd),
             "--model",
-            self.spec.model,
+            config.opencode_model(self.spec.model),
             "--format",
             "json",
         ]
-        if self.spec.effort:
+        if self.spec.effort and not config.chat_provider(self.spec.model):
             cmd += ["--variant", self.spec.effort]
         p = subprocess.run(
             cmd,
@@ -291,13 +318,22 @@ class Proposer:
             stderr=subprocess.PIPE,
             timeout=wall,
         )
+        key = env.get(env.get("HARNESS2_OPENCODE_KEY_ENV", ""))
+        if key:
+            p.stdout = p.stdout.replace(key, "[redacted]")
+            p.stderr = p.stderr.replace(key, "[redacted]")
         cost = _opencode_cost(p.stdout)
         text, err = _opencode_stdout(p.stdout)
         if err:
             return "", cost, err
         ans = out / "answer.md"
-        if ans.is_file() and ans.read_text(errors="replace").strip():
-            return ans.read_text(errors="replace"), cost, ""
+        if ans.is_file():
+            _check_output(ans, cwd)
+            answer = ans.read_text(errors="replace")
+            if key:
+                answer = answer.replace(key, "[redacted]")
+            if answer.strip():
+                return answer, cost, ""
         if text.strip():
             return text, cost, ""
         tail = _strip_oc_banner(p.stderr or "").strip()[-300:]
@@ -308,6 +344,13 @@ class Proposer:
         src = tmp / sub
         if not src.is_dir():
             return None
+        _check_output(src, tmp)
+        provider = config.chat_provider(self.spec.model)
+        key = config.env(provider.api_key_env) if provider and provider.api_key_env else None
+        for path in src.rglob("*"):
+            _check_output(path, tmp)
+            if key and path.is_file() and key.encode() in path.read_bytes():
+                raise config.ConfigError("Refusing to archive a provider credential")
         dest = Path(self.audit_dir or tempfile.mkdtemp(prefix="harness2-harvest-"))
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", label)
         if cache_key:

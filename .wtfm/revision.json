@@ -1,0 +1,61 @@
+{
+  "docs": {
+    "README.md": {
+      "commit": "a2efe4e",
+      "content_hash": "9883ed17412bf2b5",
+      "last_note": "Document provider routing and offline verification.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/BENCHMARKS.md": {
+      "commit": "a2efe4e",
+      "content_hash": "185af644d9f62a32",
+      "last_note": "Show a single-domain LAB run and explain the verification scope.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/EXPERIMENTS.md": {
+      "commit": "a2efe4e",
+      "content_hash": "300fd1c4791b007a",
+      "last_note": "Distinguish the Responses executor from the CLI improver.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/SETUP.md": {
+      "commit": "a2efe4e",
+      "content_hash": "7db401208f9b1ddf",
+      "last_note": "Separate benchmark installation from the wheel demo.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/implementation.md": {
+      "commit": "a2efe4e",
+      "content_hash": "facd61f7c9f120a5",
+      "last_note": "Document provider routing and offline verification.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/security-audit.md": {
+      "commit": "a2efe4e",
+      "content_hash": "6b37404dfddc2668",
+      "last_note": "Record the static scan and review the container findings.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    },
+    "docs/usability.md": {
+      "commit": "a2efe4e",
+      "content_hash": "6b79659da85fecd5",
+      "last_note": "Document provider routing and offline verification.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-13"
+    }
+  },
+  "schema": 1
+}

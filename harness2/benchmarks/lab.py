@@ -392,6 +392,7 @@ _JUDGE_KEYS = (
     (("vertex/",), ()),
     (("claude",), ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")),
     (("gemini",), ("GOOGLE_API_KEY", "GEMINI_API_KEY")),
+    (("mistral",), ("MISTRAL_API_KEY",)),
     (("gpt", "o1", "o3", "o4", "o5"), ("OPENAI_API_KEY",)),
 )
 
@@ -402,11 +403,16 @@ def _judge_keys(model: str) -> tuple[str, ...]:
     return next((keys for prefixes, keys in _JUDGE_KEYS if name.startswith(prefixes)), ())
 
 
-def _lab_env(*, keep: tuple[str, ...] = ()) -> dict[str, str]:
+def _lab_env(*, keep: tuple[str, ...] = (), model: str = "") -> dict[str, str]:
     """LAB subprocess env; `keep` lists the scrubbed credentials the subprocess still needs."""
+    child = config.opencode_env(model) if model else config.scrub_env(keep=keep)
+    pythonpath = str(config.lab_repo())
+    if "HARNESS2_OPENCODE_KEY_ENV" in child:
+        # The overlay uses the same log filter as JobBench, under LAB's own interpreter.
+        pythonpath += os.pathsep + str(config.PKG.parent)
     return {
-        **config.scrub_env(keep=keep),
-        "PYTHONPATH": str(config.lab_repo()),
+        **child,
+        "PYTHONPATH": pythonpath,
         "PATH": f"{config.LAB_PYTHON.parent}:{config.BUN.parent}:{config.CODEX_DIST}/codex-path:"
         + os.environ.get("PATH", ""),
     }
@@ -673,11 +679,9 @@ class LabAdapter:
                 "--results-root",
                 str(self._results_root),
                 "--model",
-                self.model,
+                config.opencode_model(self.model),
                 "--tool-mode",
                 "base",
-                "--reasoning-effort",
-                self.solver_effort,
                 "--skill-mode",
                 self.skill_mode,
                 "--timeout",
@@ -687,13 +691,15 @@ class LabAdapter:
                 "--bun",
                 str(config.BUN),
             ]
+            if not config.chat_provider(self.model):
+                cmd += ["--reasoning-effort", self.solver_effort]
             if install.extras.get("harness") != "base":
                 cmd += ["--harness-dir", str(install.staging_dir)]
             try:
                 run_detached(
                     cmd,
                     cwd=config.lab_repo(),
-                    env=_lab_env(keep=config.provider_keys(self.model)),
+                    env=_lab_env(model=self.model),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
