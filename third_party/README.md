@@ -1,8 +1,7 @@
 # Bundled third-party code
 
 This package contains the derived benchmark runners, compatibility patches, and
-upstream license notices distributed with Harness². It is included in wheels
-so setup works outside a source checkout.
+upstream license notices distributed with Harness². Use the source checkout for benchmark setup. The Python wheel omits these assets.
 
 | Directory | Source |
 |---|---|

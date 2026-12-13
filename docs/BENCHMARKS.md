@@ -1,5 +1,12 @@
 # Benchmark guides
 
+**TL;DR** Choose one benchmark and use the same settings for refinement, judging, and reporting.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
+> Latest change: Show a single-domain LAB run and explain the verification scope.
+<!-- /wtfm:revision -->
+
 Complete the [installation and credentials](SETUP.md) first. Each
 benchmark installs separately; install the ones you intend to run. Every command
 below takes `--substrate cx` to use the
@@ -8,6 +15,9 @@ recursion mode with `--mode parallel` or `--mode sequential` and the task-level
 recursion budget with `--k`. Keep both identical across the run, judge, and
 report commands. For OpenAI-compatible executor, improver, and judge models, see
 [third-party models](SETUP.md#third-party-models); support varies by benchmark.
+
+The commands below are model-backed examples. The offline checks used
+stubs and a setup preview. They did not download datasets or run benchmarks.
 
 ## LAB
 
@@ -19,7 +29,7 @@ the improver. Needs Pandoc and Poppler.
 ```bash
 harness2-setup lab
 harness2-check --bench lab
-harness2 --bench lab --k 1 --mode parallel
+harness2 --bench lab --k 1 --mode parallel --only-domains antitrust-competition --max-tasks 1
 harness2-judge --bench lab --k 1 --mode parallel
 harness2-report --bench lab --k 1 --mode parallel
 ```

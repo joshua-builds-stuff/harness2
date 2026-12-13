@@ -3,6 +3,13 @@
   Recursive Agent Harnessing for an Open World
 </h3>
 
+**TL;DR** Harness² helps researchers test how changes to prompts, tools, and memory affect an agent’s work. After [installation](#install), run `harness2-demo --output runs/demo --k 2` without a model account.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
+> Latest change: Document provider routing and offline verification.
+<!-- /wtfm:revision -->
+
 <p align="center">
   <a href="https://arxiv.org/pdf/2610.14224"><img src="https://img.shields.io/badge/Paper-arXiv-EA4335?logo=arxiv&logoColor=white" alt="Paper"></a>
   <a href="https://harness2.github.io"><img src="https://img.shields.io/badge/Website-harness2.github.io-4285F4?logo=googlechrome&logoColor=white" alt="Website"></a>
@@ -32,12 +39,15 @@ connects two levels of recursion while keeping model weights fixed:
   with adopted harnesses and evidence-supported lessons from each task to guide
   future refinement.
 
+## See it in action
+
 <p align="center">
   <a href="assets/harness2_pipeline.png">
     <img src="assets/harness2_pipeline.png" alt="Harness² pipeline. Task-level recursion: an agent executor runs the initial harness, a harness editor proposes invariant and domain edits, candidate probes execute them, and a harness composer combines them into the final harness. Harnessing-level recursion: an experience reflector reflects on the step and updates the improvement harness used for the next task." width="100%">
   </a>
 </p>
 
+The [paper](https://arxiv.org/abs/2610.14224) reports the following results.
 Across three professional benchmarks and four model–harness configurations, a
 single Harness² step improves GLM-5 and Gemini 3.5 Flash over their base
 harnesses, with gains of up to 11.5 points on WorkBuddy-Bench, 4.5 points on
@@ -53,6 +63,7 @@ https://github.com/user-attachments/assets/76b10548-b14b-4c8f-9aa5-a93662df4d56
 
 ## Contents
 
+- [See it in action](#see-it-in-action)
 - [Video overview](#video-overview)
 - [Harness components](#harness-components)
 - [Install](#install)
@@ -60,6 +71,8 @@ https://github.com/user-attachments/assets/76b10548-b14b-4c8f-9aa5-a93662df4d56
 - [Experiments](#experiments)
 - [Web access](#web-access)
 - [Results and resume](#results-and-resume)
+- [Development](#development)
+- [Documentation](#documentation)
 - [Citation](#citation)
 - [Contributing](#contributing)
 - [License](#license)
@@ -80,28 +93,40 @@ inside the tool loop.
 
 ## Install
 
-Use **Linux, Python 3.12, and [uv](https://docs.astral.sh/uv/getting-started/installation/)**.
-From the repository root:
+Use Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+For a local demo, build and install the wheel from the repository root.
+The offline commands require a cached Python runtime and build dependencies.
+On a new machine, omit `--offline` to allow downloads.
 
 ```bash
-uv venv --python 3.12 .venv
-source .venv/bin/activate
-uv pip install -e '.[render]'
+uv build --offline --wheel --python python3.12
+uv venv --offline --python python3.12 .venv
+uv pip install --offline --python .venv/bin/python dist/harness2-0.1.0-py3-none-any.whl
+```
+
+Activate the environment with `source .venv/bin/activate`. Run the demo once
+in a fresh output directory.
+
+```bash
 harness2-demo --output runs/demo --k 2
 ```
 
-The local demo runs both recursion modes with deterministic editors and real
-Python executions. It requires no model credentials.
+The demo uses deterministic editors and local Python executions. Both
+recursion modes ran on macOS arm64. The summary in `runs/demo/demo.json`
+reported two completed tasks and zero failures.
+
+### Configure a benchmark
+
+Use the [Linux source checkout instructions](docs/SETUP.md#requirements)
+for benchmark runs. The wheel omits the runner overlays and patches.
 
 For model-backed benchmarks, install **Node.js 20+, the Google Cloud CLI** (for
 Vertex AI models), and the [benchmark dependencies](docs/SETUP.md#requirements).
 LAB needs Pandoc and Poppler; WorkBuddy-Bench needs Docker. Then configure your
-models:
+models. If you do not yet have a `.env` file, copy the template once.
 
 ```bash
 cp .env.example .env
-# Edit .env with your models and credentials. For Vertex AI only, run
-gcloud auth application-default login
 ```
 
 See the [setup guide](docs/SETUP.md) for model settings, the
@@ -113,17 +138,17 @@ endpoint, see [third-party models](docs/SETUP.md#third-party-models). The improv
 
 ## Run a benchmark
 
-The following example installs LAB and runs one task, then evaluates and reports
-its result. Model-backed runs incur API costs; start with a small task selection.
+Preview JobBench setup without downloading data or calling a model.
 
 ```bash
-harness2-setup lab
-harness2-check --bench lab
-harness2 --bench lab --k 1 --mode parallel \
-  --only-domains antitrust-competition --max-tasks 1
-harness2-judge --bench lab --k 1 --mode parallel
-harness2-report --bench lab --k 1 --mode parallel
+harness2-setup jb --dry-run
 ```
+
+For a model-backed run, follow the [benchmark guides](docs/BENCHMARKS.md).
+They cover setup, checks, refinement, judging, and reporting. Model-backed
+runs can incur charges. Start with a single domain and `--max-tasks 1`.
+The offline checks covered the setup preview and CLI behavior. They did
+not run Linux benchmarks, Docker, live sign-in, or model inference.
 
 Sequential recursion runs the same commands with `--mode sequential`. `--k` is
 the task-level recursion budget; see [Experiments](#experiments). Judging and
@@ -170,8 +195,9 @@ reproducibility, and baseline comparisons.
 
 ## Web access
 
-Executor network access is unrestricted, and Codex runs with its sandbox
-disabled. Public benchmark rubrics may be accessible online. Before evaluation,
+Executor network access is unrestricted. The Codex Responses executor runs
+with its sandbox disabled. The [native CLI improver](docs/SETUP.md#native-cli-oauth-improver-only)
+uses separate permissions. Public benchmark rubrics may be accessible online. Before evaluation,
 configure [network restrictions](docs/EXPERIMENTS.md#web-access) to prevent
 access to benchmark answers and grading criteria.
 
@@ -184,6 +210,23 @@ reflection notes, and evaluation results.
 Repeat the same command to resume. Use a new `HARNESS2_RUNS_DIR` when changing
 models or task selection. See [results and resume](docs/EXPERIMENTS.md#results-and-resume)
 for details; each command also supports `--help`.
+
+## Development
+
+Run the regression suite and check the bundled runner assets from the project root.
+
+```bash
+python3.12 -m unittest discover -s tests
+python3.12 scripts/check_provenance.py
+ruff check harness2 tests
+```
+
+## Documentation
+
+- [First run and troubleshooting](docs/usability.md)
+- [Implementation and provider routing](docs/implementation.md)
+- [Static security checks](docs/security-audit.md)
+- [Changelog](CHANGELOG.md)
 
 ## Citation
 

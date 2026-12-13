@@ -1,5 +1,12 @@
 # Experiment guide
 
+**TL;DR** Use a small task selection first. Keep model routes and task selection fixed when you resume a run.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
+> Latest change: Distinguish the Responses executor from the CLI improver.
+<!-- /wtfm:revision -->
+
 Complete [setup](SETUP.md) and choose a [benchmark](BENCHMARKS.md) first. This
 guide covers recursion budgets, task selection, reproducibility, and evaluation.
 
@@ -103,7 +110,7 @@ hosts for the executor to reduce access to benchmark data and grading criteria:
 - `huggingface.co`, `hf.co`, and `*.hf.co`
 - `github.com` and `raw.githubusercontent.com`, for benchmark repositories
 
-Setup itself needs these hosts to download dependencies and data. Codex runs
+Setup itself needs these hosts to download dependencies and data. The Codex Responses executor runs
 with its sandbox disabled, so apply restrictions at the network level, such as
 an egress firewall or DNS policy on the executor host, rather than relying on a
 tool setting. Report the restrictions used alongside results.

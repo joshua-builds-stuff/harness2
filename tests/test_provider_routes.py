@@ -123,7 +123,7 @@ class ProviderRoutes(unittest.TestCase):
     def test_registry_validation_does_not_echo_values(self):
         for entry in [
             {"base_url": "https://example.invalid"},
-            dict(HOSTED, api_key="private-value"),
+            dict(HOSTED, api_key="fake-private-value"),
             dict(HOSTED, api_key_env="bad-name"),
             dict(HOSTED, protocol="responses"),
             *(
@@ -132,8 +132,8 @@ class ProviderRoutes(unittest.TestCase):
                     "ftp://example",
                     "https://",
                     "https://x:65536",
-                    "https://u:private-value@x",
-                    "https://x/v1?key=private-value",
+                    "https://u:fake-private-value@x",
+                    "https://x/v1?key=fake-private-value",
                     "https://x/v1/responses",
                     "http://x/#key",
                     "https://example/{env:PRIVATE_ROUTE}",
@@ -144,7 +144,7 @@ class ProviderRoutes(unittest.TestCase):
             with self.assertRaises(config.ConfigError) as error:
                 os.environ["HARNESS2_PROVIDERS"] = json.dumps({"router": entry})
                 config.providers()
-            self.assertNotIn("private-value", str(error.exception))
+            self.assertNotIn("fake-private-value", str(error.exception))
 
     def check_failure(self, bench, substrate, message):
         adapter = Mock()

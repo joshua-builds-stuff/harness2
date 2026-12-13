@@ -1,13 +1,29 @@
 # Setup guide
 
+**TL;DR** Choose the executor, improver, and judge separately. Use the source checkout to install a benchmark.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
+> Latest change: Separate benchmark installation from the wheel demo.
+<!-- /wtfm:revision -->
+
 Start with the [quick start](../README.md#install). This guide covers benchmark
 dependencies, model credentials, and the optional Codex executor. For individual
 benchmarks, see the [benchmark guides](BENCHMARKS.md).
 
 ## Requirements
 
-Use Linux and Python 3.12 for benchmark runs; the Python package also supports
-3.13. On Debian/Ubuntu:
+Use Linux and Python 3.12 for benchmark runs. The Python package also supports
+3.13. Install from the source checkout for benchmarks. Create a virtual
+environment with `uv venv --python 3.12 .venv`, activate it with
+`source .venv/bin/activate`, then install the render dependencies with
+`uv pip install -e '.[render]'`.
+
+The local checks covered an offline wheel install, the demo, and stubbed
+provider calls on macOS. Linux setup, render extras, Docker, and live logins
+require separate verification in your environment.
+
+On Debian/Ubuntu:
 
 ```bash
 sudo apt-get update
@@ -60,8 +76,8 @@ per-provider profile directories.
 | `HARNESS2_AUTH_DIR` | Optional dedicated root for [native CLI OAuth](#native-cli-oauth-improver-only) profiles; defaults to `~/.local/share/harness2/auth` |
 | `HARNESS2_RUNS_DIR` | Output root; defaults to `runs/` |
 
-The provided configuration uses Vertex Gemini executors and judges, and supports
-either Vertex Claude or Gemini as the improver. LAB also supports the upstream
+The template leaves model IDs empty. For a Vertex deployment, you can use
+Gemini for execution and judging, and Claude or Gemini for improvement. LAB also supports the upstream
 judge's direct providers when their credentials are configured. For WorkBuddy,
 setup generates the Gemini solver and judge routes from these settings; rerun
 setup after changing either model.
@@ -85,8 +101,9 @@ of the solver. Use a new `HARNESS2_RUNS_DIR` after changing routes.
 
 `HARNESS2_PROVIDERS` adds OpenAI-compatible endpoints, such as OpenRouter or a
 local server, that implement the Chat Completions API. Other APIs, including
-Responses, are not supported here. Set it to one-line JSON that maps each alias
-to an endpoint, then reference models as `<alias>/<model>`:
+Responses, are not supported here. In `.env`, set it to one-line JSON that maps each alias
+to an endpoint. Select models as `<alias>/<model>`. The example IDs depend
+on your provider catalog and local installation.
 
 ```bash
 HARNESS2_PROVIDERS='{"router":{"base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY"},"local":{"base_url":"http://127.0.0.1:11434/v1","api_key_env":null}}'
@@ -132,9 +149,8 @@ Vertex ADC, you can leave both settings empty and select the region with
 uses only custom providers needs no `GOOGLE_CLOUD_PROJECT` or Google
 credentials.
 
-After setup, `harness2-check` verifies the selected key variables without
-calling a model. A custom JobBench
-judge must accept the benchmark’s chat requests, including `max_completion_tokens`.
+After setup, `harness2-check` verifies key variables for selected aliases
+without calling a model. A custom JobBench judge must accept the benchmark’s chat requests, including `max_completion_tokens`.
 Set `JUDGE_MAX_COMPLETION_TOKENS` to reduce its default 65536 token budget.
 
 Harness² sends prompts, task files, and tool output to these endpoints; use
@@ -323,7 +339,8 @@ see [web access during evaluation](EXPERIMENTS.md#web-access).
 
 ## Wheel installations
 
-A wheel ships the `harness2` package only. The task partitioner,
-`python scripts/split_tasks.py`, requires this source tree. For a wheel
+The wheel includes the CLI and Python modules. Benchmark setup needs the
+source checkout for `third_party/` runners and patches. The task partitioner,
+`python scripts/split_tasks.py`, also requires this tree. For a wheel
 installation, work from a dedicated directory: `.env`, `dependencies/`, and
 `runs/` are resolved there.
