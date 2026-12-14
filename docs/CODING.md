@@ -1,5 +1,12 @@
 # Coding with a subscription
 
+**TL;DR** Run `harness2-code --demo` to try a failing check and a successful retry. Use `harness2-code` in a trusted Git checkout to preview your own patch.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`b694d42`) · Doc revision **1** · Updated 2026-12-14
+> Latest change: Show the verified strategy revision and retry.
+<!-- /wtfm:revision -->
+
 Use Harness² in a trusted local Git checkout on macOS or Linux. You need a
 commit, Git, Python 3.12 or 3.13 and one supported subscription CLI for real
 tasks. No benchmark setup, dataset, Docker, cloud project or API key is needed.
@@ -21,9 +28,19 @@ harness2-code --demo
 The demo makes a disposable Git project and runs a scripted Claude stand-in
 through the real adapter. A faulty subtraction fails a Python check. The
 improver reads the failure and diff, revises the strategy and the retry adds
-correctly. Look for `Selected attempt 2 · check passed` and the patch.
-It removes the example project and its artifacts on exit. It does not use
-your logins, live models or current checkout.
+correctly. These lines from the offline demo show how the strategy changed.
+
+```text
+  Rejected · 10/100 · Subtraction fails the check
+  Revising strategy from diff, check and review
+  Revised strategy: Use the plus operator for addition.
+Attempt 2/2 · executing
+```
+
+Look for `Selected attempt 2 · check passed` and the patch. The demo removes
+the project and its artifacts on exit. It uses no live account or current
+checkout. The offline checks ran on macOS arm64 with scripted CLIs. They
+did not exercise Linux, live sign-in or subscription inference.
 
 ## Run your first task
 

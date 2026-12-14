@@ -1,11 +1,21 @@
 # Try Harness² and choose a provider
 
-**TL;DR** Start with the local demo. Then choose an executor, improver, and judge for one benchmark.
+**TL;DR** Try a coding task or a benchmark example offline. Choose a model when you are ready to use your own account.
 
 <!-- wtfm:revision -->
-> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
-> Latest change: Document provider routing and offline verification.
+> Documents **v0.1.0** (`b694d42`) · Doc revision **2** · Updated 2026-12-14
+> Latest change: Explain how to preview a patch and select a model.
 <!-- /wtfm:revision -->
+
+## Preview a coding task
+
+1. [Install the wheel](../README.md#install) and activate the environment.
+2. Run `harness2-code --demo`. The first edit fails the check.
+3. Read the revised strategy and the patch. Look for `Selected attempt 2 · check passed`.
+
+For your own project, follow the [coding guide](CODING.md). One subscription
+can run all three roles. Press Enter to leave the working tree unchanged.
+Type `apply` only after you review the patch.
 
 ## Run the demo
 
@@ -24,7 +34,7 @@ The offline demo completed two tasks with zero failures on macOS arm64.
 3. Replace the model IDs with ones your server offers. Keep the whole ID
    after the alias, including any slashes.
 4. For CLI login, use the [native login guide](SETUP.md#native-cli-oauth-improver-only).
-   Only the improver can use this login. The account must have access to the model.
+   Only the benchmark improver can use this login. The account must have access to the model.
 
 ## Preview setup and diagnose failures
 

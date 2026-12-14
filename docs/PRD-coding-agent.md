@@ -1,10 +1,17 @@
 # Product requirements for interactive coding with Harness²
 
+**TL;DR** A developer should be able to try a task with an existing subscription, learn from failed checks and decide whether to apply the patch.
+
+<!-- wtfm:revision -->
+> Documents **v0.1.0** (`b694d42`) · Doc revision **1** · Updated 2026-12-14
+> Latest change: Define the interactive coding workflow and acceptance criteria.
+<!-- /wtfm:revision -->
+
 ## Problem and outcome
 
 A developer with a trusted local Git project and an existing model subscription
-wants to solve a real task and learn from failed attempts. Today Harness² needs
-a benchmark with its own task format, executor and judge. A coding task should
+wants to solve a real task and learn from failed attempts. The benchmark
+workflow requires a task format, executor and judge. A coding task should
 need only Git, Python, a supported CLI login and a description of the change.
 It should work on macOS and Linux without datasets, Docker, cloud setup or API keys.
 

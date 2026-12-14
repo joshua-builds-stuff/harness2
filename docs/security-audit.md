@@ -3,8 +3,8 @@
 **TL;DR** The offline scan found no high-severity issues. Review the four static findings below before using the benchmark containers.
 
 <!-- wtfm:revision -->
-> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
-> Latest change: Record the static scan and review the container findings.
+> Documents **v0.1.0** (`b694d42`) · Doc revision **2** · Updated 2026-12-14
+> Latest change: Refresh the static scan for the coding command.
 <!-- /wtfm:revision -->
 
 ## Summary
@@ -15,7 +15,7 @@
 
 ## Checks performed
 
-- Text files scanned for secret-like strings: 149
+- Text files scanned for secret-like strings: 159
 - Security policy (`SECURITY.md`): missing
 - GitHub Actions workflows reviewed: 0
 - Lockfiles: pyproject.toml: none
