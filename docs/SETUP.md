@@ -162,6 +162,11 @@ matters.
 
 ### Native CLI OAuth (improver only)
 
+This restriction applies to benchmarks. The [standalone coding command](CODING.md)
+can use a subscription for all three coding roles. Both `harness2-auth` and
+`harness2-code` ignore project `.env` files. Export custom CLI paths and
+`HARNESS2_AUTH_DIR` in your shell so login and execution use the same profile.
+
 Install the unmodified official CLI for your account and put it on `PATH`.
 You can also point `HARNESS2_CLAUDE_BIN`, `HARNESS2_CODEX_BIN` or
 `HARNESS2_GROK_BIN` at its executable. Use a version that supports headless

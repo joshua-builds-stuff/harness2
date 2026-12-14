@@ -115,6 +115,15 @@ The demo uses deterministic editors and local Python executions. Both
 recursion modes ran on macOS arm64. The summary in `runs/demo/demo.json`
 reported two completed tasks and zero failures.
 
+### Code in your own Git project
+
+Run `harness2-code --demo` for a scripted offline example with a real failing
+check and a passing retry. For your own task, sign in once with
+`harness2-auth`, then run `harness2-code` from a trusted Git checkout. Pick a
+Claude, Codex or Grok subscription model and inspect the proposed patch before
+applying it. See the [interactive coding guide](docs/CODING.md) for model
+selection, test commands, follow-ups and project memory.
+
 ### Configure a benchmark
 
 Use the [Linux source checkout instructions](docs/SETUP.md#requirements)

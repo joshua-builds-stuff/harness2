@@ -30,6 +30,7 @@ harness2-report = "harness2.cli.report:main"
 harness2-setup = "harness2.cli.setup:main"
 harness2-check = "harness2.cli.check:main"
 harness2-auth = "harness2.cli.auth:main"
+harness2-code = "harness2.cli.code:main"
 harness2-demo = "harness2.cli.demo:main"
 harness2-bridge = "harness2.cli.bridge:main"
 
