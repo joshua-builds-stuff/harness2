@@ -7,10 +7,14 @@ Earlier pull request numbers refer to the imported project history.
 
 ### Added
 
+- Preview and apply reviewed patches with `harness2-code`, including follow-up tasks and project lessons (`b694d42`).
+
 - Use a dedicated CLI login for the improver on all three benchmarks (`41d3d71`).
 - Select hosted or local Chat Completions endpoints by alias (`0166cf9`).
 
 ### Changed
+
+- Read CLI paths and login directories from the shell for `harness2-auth` and `harness2-code`. Both ignore project `.env` files (`b694d42`).
 
 - Restrict CLI file access, redact provider output and preserve built-in routes (`a2efe4e`)
 - Declare unknown OpenCode prefixes before use. Custom judge URLs require a key unless they select a standard Vertex OpenAPI endpoint (`a2efe4e`).

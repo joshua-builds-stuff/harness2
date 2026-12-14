@@ -19,10 +19,11 @@ from __future__ import annotations
 import argparse
 import subprocess
 
-from .. import config, native
+from . import subscription_modules
 
 
 def main(argv=None):
+    config, native = subscription_modules()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("provider", choices=("claude", "codex", "grok"))
     parser.add_argument("action", choices=("login", "logout", "status"))

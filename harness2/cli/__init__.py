@@ -13,3 +13,20 @@
 # limitations under the License.
 
 """Command-line adaptation, judging, and reporting."""
+
+
+def subscription_modules():
+    """Standalone commands must never take a binary or login path from project .env."""
+    import os
+
+    prior = os.environ.get("HARNESS2_SKIP_DOTENV")
+    os.environ["HARNESS2_SKIP_DOTENV"] = "1"
+    try:
+        from .. import config, native
+
+        return config, native
+    finally:
+        if prior is None:
+            del os.environ["HARNESS2_SKIP_DOTENV"]
+        else:
+            os.environ["HARNESS2_SKIP_DOTENV"] = prior

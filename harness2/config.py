@@ -66,7 +66,9 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
         os.environ.setdefault(key, value)
 
 
-load_dotenv()
+STANDALONE = os.environ.get("HARNESS2_SKIP_DOTENV") == "1"
+if not STANDALONE:
+    load_dotenv()
 
 
 def env(name: str, default=None):

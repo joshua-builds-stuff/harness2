@@ -3,12 +3,33 @@
 **TL;DR** Choose a model for each role. Add a Chat Completions endpoint in configuration. Add a Python adapter only when the protocol changes.
 
 <!-- wtfm:revision -->
-> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
-> Latest change: Document provider routing and offline verification.
+> Documents **v0.1.0** (`b694d42`) · Doc revision **2** · Updated 2026-12-14
+> Latest change: Trace the coding loop from a private copy to confirmed application.
 <!-- /wtfm:revision -->
 
-The executor runs a task. The improver uses execution evidence to edit the
+In a benchmark, the executor runs a task. The improver uses execution evidence to edit the
 harness. The judge scores the selected output after refinement.
+
+## Standalone coding
+
+[The coding command](../harness2/cli/code.py) selects a native CLI for each
+role. It checks each login before [the loop](../harness2/coding/loop.py) starts.
+
+```mermaid
+flowchart LR
+    A[Tracked files] --> B[Edit a private copy]
+    B --> C[Measure diff and run optional check]
+    C --> D[Review candidate]
+    D -->|Attempts left| E[Revise strategy]
+    E --> B
+    D -->|Budget reached| F[Select best accepted patch]
+    F -->|User confirms| G[Recheck and apply]
+```
+
+A failed check disqualifies the patch even if the reviewer accepts it.
+Without an eligible patch the loop stops. The [workspace code](../harness2/coding/workspace.py)
+checks the base commit, index and working files before it applies a patch.
+See [project memory and follow-ups](CODING.md#what-stays-on-disk).
 
 ## From configuration to a run
 

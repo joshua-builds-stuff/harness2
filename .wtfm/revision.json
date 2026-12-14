@@ -1,12 +1,12 @@
 {
   "docs": {
     "README.md": {
-      "commit": "a2efe4e",
-      "content_hash": "9883ed17412bf2b5",
-      "last_note": "Document provider routing and offline verification.",
+      "commit": "b694d42",
+      "content_hash": "e4e26e56ccd0bcbb",
+      "last_note": "Add the offline coding demo and guide.",
       "product_version": "0.1.0",
-      "revision": 1,
-      "updated": "2026-12-13"
+      "revision": 2,
+      "updated": "2026-12-14"
     },
     "docs/BENCHMARKS.md": {
       "commit": "a2efe4e",
@@ -16,6 +16,14 @@
       "revision": 1,
       "updated": "2026-12-13"
     },
+    "docs/CODING.md": {
+      "commit": "b694d42",
+      "content_hash": "30a5b8a8b980a2fb",
+      "last_note": "Show the verified strategy revision and retry.",
+      "product_version": "0.1.0",
+      "revision": 1,
+      "updated": "2026-12-14"
+    },
     "docs/EXPERIMENTS.md": {
       "commit": "a2efe4e",
       "content_hash": "300fd1c4791b007a",
@@ -24,37 +32,45 @@
       "revision": 1,
       "updated": "2026-12-13"
     },
-    "docs/SETUP.md": {
-      "commit": "a2efe4e",
-      "content_hash": "7db401208f9b1ddf",
-      "last_note": "Separate benchmark installation from the wheel demo.",
+    "docs/PRD-coding-agent.md": {
+      "commit": "b694d42",
+      "content_hash": "392746b24beb8a53",
+      "last_note": "Define the interactive coding workflow and acceptance criteria.",
       "product_version": "0.1.0",
       "revision": 1,
-      "updated": "2026-12-13"
+      "updated": "2026-12-14"
+    },
+    "docs/SETUP.md": {
+      "commit": "b694d42",
+      "content_hash": "7b9914d4bdd3f797",
+      "last_note": "Distinguish subscription coding from benchmark authentication.",
+      "product_version": "0.1.0",
+      "revision": 2,
+      "updated": "2026-12-14"
     },
     "docs/implementation.md": {
-      "commit": "a2efe4e",
-      "content_hash": "facd61f7c9f120a5",
-      "last_note": "Document provider routing and offline verification.",
+      "commit": "b694d42",
+      "content_hash": "e95ef1870f6288c9",
+      "last_note": "Trace the coding loop from a private copy to confirmed application.",
       "product_version": "0.1.0",
-      "revision": 1,
-      "updated": "2026-12-13"
+      "revision": 2,
+      "updated": "2026-12-14"
     },
     "docs/security-audit.md": {
-      "commit": "a2efe4e",
-      "content_hash": "6b37404dfddc2668",
-      "last_note": "Record the static scan and review the container findings.",
+      "commit": "b694d42",
+      "content_hash": "391b2160cf443142",
+      "last_note": "Refresh the static scan for the coding command.",
       "product_version": "0.1.0",
-      "revision": 1,
-      "updated": "2026-12-13"
+      "revision": 2,
+      "updated": "2026-12-14"
     },
     "docs/usability.md": {
-      "commit": "a2efe4e",
-      "content_hash": "6b79659da85fecd5",
-      "last_note": "Document provider routing and offline verification.",
+      "commit": "b694d42",
+      "content_hash": "045b55ec87a8dc56",
+      "last_note": "Explain how to preview a patch and select a model.",
       "product_version": "0.1.0",
-      "revision": 1,
-      "updated": "2026-12-13"
+      "revision": 2,
+      "updated": "2026-12-14"
     }
   },
   "schema": 1

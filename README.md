@@ -3,11 +3,11 @@
   Recursive Agent Harnessing for an Open World
 </h3>
 
-**TL;DR** Harness² helps researchers test how changes to prompts, tools, and memory affect an agent’s work. After [installation](#install), run `harness2-demo --output runs/demo --k 2` without a model account.
+**TL;DR** Harness² helps developers refine a patch and researchers test changes to an agent’s prompts, tools, and memory. After [installation](#install), try `harness2-code --demo` for coding or `harness2-demo --output runs/demo --k 2` for benchmarks. Both demos run offline.
 
 <!-- wtfm:revision -->
-> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
-> Latest change: Document provider routing and offline verification.
+> Documents **v0.1.0** (`b694d42`) · Doc revision **2** · Updated 2026-12-14
+> Latest change: Add the offline coding demo and guide.
 <!-- /wtfm:revision -->
 
 <p align="center">
@@ -114,6 +114,15 @@ harness2-demo --output runs/demo --k 2
 The demo uses deterministic editors and local Python executions. Both
 recursion modes ran on macOS arm64. The summary in `runs/demo/demo.json`
 reported two completed tasks and zero failures.
+
+### Code in your own Git project
+
+Run `harness2-code --demo` for a scripted offline example with a real failing
+check and a passing retry. For your own task, sign in once with
+`harness2-auth`, then run `harness2-code` from a trusted Git checkout. Pick a
+Claude, Codex or Grok subscription model and inspect the proposed patch before
+applying it. See the [interactive coding guide](docs/CODING.md) for model
+selection, test commands, follow-ups and project memory.
 
 ### Configure a benchmark
 
@@ -223,6 +232,7 @@ ruff check harness2 tests
 
 ## Documentation
 
+- [Code in a Git project](docs/CODING.md)
 - [First run and troubleshooting](docs/usability.md)
 - [Implementation and provider routing](docs/implementation.md)
 - [Static security checks](docs/security-audit.md)

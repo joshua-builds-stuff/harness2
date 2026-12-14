@@ -75,6 +75,9 @@ class Session:
                     raise config.ConfigError(
                         f"{self.provider} CLI timed out after {timeout}s"
                     ) from None
+                except BaseException:
+                    kill_group(proc)
+                    raise
                 return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
         except (OSError, subprocess.SubprocessError, UnicodeError):
             raise self.error() from None
@@ -85,11 +88,15 @@ def _home(provider: str) -> Path:
         raise config.ConfigError("Expected claude, codex or grok")
     root = Path(config.env("HARNESS2_AUTH_DIR", "~/.local/share/harness2/auth")).expanduser()
     home = root / provider
+    # With a wheel the fallback ROOT can be the user's home, not a checkout.
+    excluded = [config.RUNS]
+    if not config.STANDALONE or config.ROOT.resolve() != Path.home().resolve():
+        excluded.append(config.ROOT)
     if (
         not root.is_absolute()
         or home.is_symlink()
         or home.resolve() == Path.home().resolve()
-        or any(home.resolve().is_relative_to(path.resolve()) for path in (config.ROOT, config.RUNS))
+        or any(home.resolve().is_relative_to(path.resolve()) for path in excluded)
     ):
         raise config.ConfigError(
             "HARNESS2_AUTH_DIR must be a dedicated absolute directory outside the project and runs"
@@ -101,6 +108,10 @@ def environment(provider: str) -> dict[str, str]:
     """Allowlist host settings. Never inherit endpoints, auth overrides or cloud selectors."""
     home = _home(provider)
     env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TERM") if k in os.environ}
+    if config.STANDALONE:
+        env["PATH"] = (
+            os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p)) or os.defpath
+        )
     env.update(
         HOME=str(home),
         XDG_CONFIG_HOME=str(home / ".config"),
@@ -144,7 +155,7 @@ def locked_session(provider: str, *, login: bool = False):
     env = environment(provider)
     home = Path(env["HOME"])
     variable = f"HARNESS2_{provider.upper()}_BIN"
-    binary = shutil.which(config.env(variable, provider))
+    binary = shutil.which(config.env(variable, provider), path=env.get("PATH"))
     if not binary:
         raise config.ConfigError(f"Install the official {provider} CLI on PATH or set {variable}")
     session = Session(provider, home, str(Path(binary).absolute()), env)
@@ -158,7 +169,13 @@ def locked_session(provider: str, *, login: bool = False):
     if (home / f".{provider}").is_symlink() or (home / ".harness2.lock").is_symlink():
         raise config.ConfigError(f"Use a dedicated {provider} login directory without symlinks")
     with (home / ".harness2.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        # A standalone terminal must not hang indefinitely behind another login or turn.
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if config.STANDALONE else 0))
+        except BlockingIOError:
+            raise config.ConfigError(
+                f"{provider} profile busy. Retry after the other session ends."
+            ) from None
         if provider == "codex":
             _codex_config(session, login)
         yield session

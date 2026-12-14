@@ -3,8 +3,8 @@
 **TL;DR** Choose the executor, improver, and judge separately. Use the source checkout to install a benchmark.
 
 <!-- wtfm:revision -->
-> Documents **v0.1.0** (`a2efe4e`) · Doc revision **1** · Updated 2026-12-13
-> Latest change: Separate benchmark installation from the wheel demo.
+> Documents **v0.1.0** (`b694d42`) · Doc revision **2** · Updated 2026-12-14
+> Latest change: Distinguish subscription coding from benchmark authentication.
 <!-- /wtfm:revision -->
 
 Start with the [quick start](../README.md#install). This guide covers benchmark
@@ -84,6 +84,9 @@ setup after changing either model.
 
 ### Supported auth and route matrix
 
+The table covers benchmarks. For coding in a local Git checkout, see
+[subscription models for coding](CODING.md#run-your-first-task).
+
 | Role | Vertex AI (ADC) | API key | Official CLI login | No key |
 |---|---|---|---|---|
 | OpenCode solver on JobBench and LAB | Yes | Native or declared provider | No | Declared provider |
@@ -161,6 +164,11 @@ scoped, revocable keys, and keep `.env` out of the agents' reach where that
 matters.
 
 ### Native CLI OAuth (improver only)
+
+This restriction applies to benchmarks. The [standalone coding command](CODING.md)
+can use a subscription for all three coding roles. Both `harness2-auth` and
+`harness2-code` ignore project `.env` files. Export custom CLI paths and
+`HARNESS2_AUTH_DIR` in your shell so login and execution use the same profile.
 
 Install the unmodified official CLI for your account and put it on `PATH`.
 You can also point `HARNESS2_CLAUDE_BIN`, `HARNESS2_CODEX_BIN` or
@@ -342,5 +350,6 @@ see [web access during evaluation](EXPERIMENTS.md#web-access).
 The wheel includes the CLI and Python modules. Benchmark setup needs the
 source checkout for `third_party/` runners and patches. The task partitioner,
 `python scripts/split_tasks.py`, also requires this tree. For a wheel
-installation, work from a dedicated directory: `.env`, `dependencies/`, and
-`runs/` are resolved there.
+installation, benchmark commands resolve `.env`, `dependencies/` and `runs/`
+from the working directory. Use a dedicated directory for benchmarks.
+The standalone coding and login commands ignore the project’s `.env`.
